@@ -131,7 +131,7 @@ export default async function CreditsPage({ searchParams }: { searchParams: Prom
       empty={{ icon: <FileSearch size={40} />, title: adjustments ? 'No credit adjustments yet' : 'Adjustments unavailable', text: adjustments ? 'When credits are manually added or removed from a workspace, they will appear here.' : 'Your account cannot read billing data, or the API is unavailable.' }}
       footnote="All credit adjustments require a reason, are reviewed by a second administrator and are recorded in the audit log. Adjustments cannot be edited or deleted; a reversal is a new opposite adjustment."
     >
-      <Panel title="Request an Adjustment" description="Goes to Pending Review; another administrator applies it.">
+      <Panel title="Request an Adjustment" description="Goes to Pending Review; another administrator applies it. To grant credits to many workspaces, use Individual & Bulk Credit Assignment.">
         {workspaces?.length ? (
           <ApiForm path="/admin/credit-adjustments" submitLabel="Submit for Review" resetOnSuccess successMessage="Adjustment submitted for review.">
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
@@ -157,6 +157,9 @@ export default async function CreditsPage({ searchParams }: { searchParams: Prom
               </Field>
               <Field label="Reason code" htmlFor="ca-code">
                 <Input id="ca-code" name="reasonCode" required minLength={2} maxLength={60} placeholder="e.g. SERVICE_CREDIT" />
+              </Field>
+              <Field label="Expires" htmlFor="ca-exp" hint="Added credits only; required for promotional credits.">
+                <Input id="ca-exp" name="expiresAt" type="datetime-local" data-type="date" />
               </Field>
             </div>
             <Field label="Internal note" htmlFor="ca-note">

@@ -16,7 +16,7 @@ export const PROFESSIONAL_MONTHLY_USD_MINOR = 19_900;
 export type EntitlementInput = { featureKey: string; enabled: boolean; limit?: number | null; config?: unknown };
 export type FeatureInput = { key: string; name: string; moduleKey?: string | null; description?: string | null; valueType: EntitlementValueType };
 export type OverrideInput = { featureKey: string; enabled: boolean; limit?: number | null; reason: string; endsAt?: string | null };
-export type AdjustmentInput = { workspaceId: string; type: 'CREDIT' | 'DEBIT' | 'PROMOTIONAL_CREDIT' | 'CORRECTION'; amount: number; reasonCode: string; internalNote: string };
+export type AdjustmentInput = { workspaceId: string; type: 'CREDIT' | 'DEBIT' | 'PROMOTIONAL_CREDIT' | 'CORRECTION'; amount: number; reasonCode: string; internalNote: string; expiresAt?: string | null };
 
 /**
  * Super Admin commerce: plans, prices, features, entitlements, workspace
@@ -349,11 +349,15 @@ export class CommerceAdminService {
     const ws = await this.prisma.workspace.findUnique({ where: { id: input.workspaceId } });
     if (!ws) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'Workspace not found.' });
     const signed = input.type === 'DEBIT' ? -Math.abs(input.amount) : input.type === 'CORRECTION' ? input.amount : Math.abs(input.amount);
+    // Lot expiry (Business Rules §5): only for added credits; promotional credits must expire.
+    const expiresAt = input.expiresAt && signed > 0 ? new Date(input.expiresAt) : null;
+    if (expiresAt && (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date())) throw new BadRequestException({ code: 'EXPIRY_INVALID', message: 'The expiry must be in the future.' });
+    if (input.type === 'PROMOTIONAL_CREDIT' && !expiresAt) throw new BadRequestException({ code: 'EXPIRY_REQUIRED', message: 'Promotional credits need an expiry date.' });
     return this.prisma.$transaction(async (tx) => {
       const adj = await tx.creditAdjustment.create({
-        data: { workspaceId: input.workspaceId, type: input.type, amount: signed, reasonCode: input.reasonCode.trim(), internalNote: input.internalNote.trim(), requestedBy: userId },
+        data: { workspaceId: input.workspaceId, type: input.type, amount: signed, reasonCode: input.reasonCode.trim(), internalNote: input.internalNote.trim(), requestedBy: userId, expiresAt },
       });
-      await this.auditLog.record({ actorUserId: userId, actorRole: 'admin', organizationId: ws.organizationId, workspaceId: ws.id, action: 'credit.adjustment.request', targetType: 'credit_adjustment', targetId: adj.id, afterState: { type: input.type, amount: signed, reasonCode: input.reasonCode }, reason: input.internalNote, requestMeta: meta }, tx);
+      await this.auditLog.record({ actorUserId: userId, actorRole: 'admin', organizationId: ws.organizationId, workspaceId: ws.id, action: 'credit.adjustment.request', targetType: 'credit_adjustment', targetId: adj.id, afterState: { type: input.type, amount: signed, reasonCode: input.reasonCode, expiresAt: expiresAt?.toISOString() ?? null }, reason: input.internalNote, requestMeta: meta }, tx);
       return adj;
     });
   }
@@ -363,6 +367,7 @@ export class CommerceAdminService {
     const adj = await this.prisma.creditAdjustment.findUnique({ where: { id }, include: { workspace: true } });
     if (!adj) throw new NotFoundException({ code: 'ADJUSTMENT_NOT_FOUND', message: 'Adjustment not found.' });
     if (adj.status !== 'PENDING_REVIEW') throw new ConflictException({ code: 'ADJUSTMENT_NOT_PENDING', message: 'This adjustment has already been reviewed.' });
+    if (adj.batchId) throw new ConflictException({ code: 'BATCH_REVIEW_REQUIRED', message: 'This adjustment is part of a bulk batch; review the batch instead.' });
     if (adj.requestedBy === userId) throw new ForbiddenException({ code: 'SELF_APPROVAL_NOT_ALLOWED', message: 'A different administrator must review this adjustment.' });
 
     return this.prisma.$transaction(async (tx) => {
@@ -381,6 +386,7 @@ export class CommerceAdminService {
         idempotencyKey: `adjustment:${adj.id}`,
         createdBy: userId,
         allowNegative: adj.type === 'CORRECTION',
+        grant: !adj.reversesAdjustmentId && new Prisma.Decimal(adj.amount).isPositive() ? { source: adj.type === 'PROMOTIONAL_CREDIT' ? 'PROMOTIONAL' : 'ADJUSTMENT', expiresAt: adj.expiresAt } : undefined,
       });
       const after = new Prisma.Decimal(before).add(adj.amount);
       const applied = await tx.creditAdjustment.update({

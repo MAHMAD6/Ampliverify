@@ -233,6 +233,8 @@ export class RbacService {
     if (!role) {
       throw new NotFoundException({ code: 'ROLE_NOT_FOUND', message: 'Role not found.' });
     }
+    // Anti-escalation: the grantor must already hold every permission at this scope.
+    await this.assertHoldsAll(actorId, role.permissions.map((rp) => rp.permission.key), scope);
     // Owner-level break-glass (V10): Super Admin is never granted through the
     // generic assignment endpoint; it needs a second Super Admin's approval.
     if (role.key === 'SUPER_ADMIN') {
@@ -242,8 +244,6 @@ export class RbacService {
       });
     }
 
-    // Anti-escalation: the grantor must already hold every permission at this scope.
-    await this.assertHoldsAll(actorId, role.permissions.map((rp) => rp.permission.key), scope);
     await this.assertTargetUserMembership(dto.userId, dto.scopeType, scope);
 
     const target = this.assignmentTarget(dto);

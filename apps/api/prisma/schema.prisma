@@ -351,6 +351,7 @@ enum AdjustmentStatus {
   REJECTED
   APPLIED
   REVERSED
+  FAILED
 
   @@map("adjustment_status")
 }
@@ -1685,6 +1686,11 @@ model CreditAdjustment {
   reversesAdjustmentId String?          @unique @map("reverses_adjustment_id") @db.Uuid
   balanceBefore        Decimal?         @map("balance_before") @db.Decimal(18, 4)
   balanceAfter         Decimal?         @map("balance_after") @db.Decimal(18, 4)
+  /// Lot expiry for added credits (promotional grants); null = no expiry.
+  expiresAt            DateTime?        @map("expires_at") @db.Timestamptz(6)
+  /// Bulk issuance this adjustment belongs to (one row per workspace).
+  batchId              String?          @map("batch_id") @db.Uuid
+  failureReason        String?          @map("failure_reason")
   createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1696,6 +1702,7 @@ model CreditAdjustment {
 
   @@index([workspaceId, status, createdAt(sort: Desc)])
   @@index([status])
+  @@index([batchId])
   @@map("credit_adjustments")
 }
 
@@ -4058,4 +4065,107 @@ model AdminAccessRequest {
 
   @@index([status, createdAt])
   @@map("admin_access_requests")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Bulk credit issuance (Business Rules section 5; AT-018): one batch, one
+// adjustment per workspace with its own outcome. A different administrator
+// reviews the batch; a job applies each row idempotently.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum CreditBatchStatus {
+  PENDING_REVIEW
+  REJECTED
+  APPLYING
+  COMPLETED
+  PARTIAL
+
+  @@map("credit_batch_status")
+}
+
+model CreditAdjustmentBatch {
+  id             String            @id @default(uuid()) @db.Uuid
+  type           AdjustmentType
+  amount         Decimal           @db.Decimal(18, 4)
+  reasonCode     String            @map("reason_code")
+  internalNote   String            @map("internal_note")
+  expiresAt      DateTime?         @map("expires_at") @db.Timestamptz(6)
+  status         CreditBatchStatus @default(PENDING_REVIEW)
+  total          Int
+  applied        Int               @default(0)
+  failed         Int               @default(0)
+  idempotencyKey String            @unique @map("idempotency_key")
+  requestedBy    String            @map("requested_by") @db.Uuid
+  reviewedBy     String?           @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime?         @map("reviewed_at") @db.Timestamptz(6)
+  completedAt    DateTime?         @map("completed_at") @db.Timestamptz(6)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("credit_adjustment_batches")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Financial reconciliation (V12 Unified Reconciliation Center; AT-045,
+// AT-046, AT-067): Stripe objects compared with internal invoices, credit
+// purchases and marketplace orders. Mismatches become cases that are
+// investigated and resolved with a note; data is never edited to "clear" them.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum ReconciliationRunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+
+  @@map("reconciliation_run_status")
+}
+
+enum ReconciliationCaseStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+
+  @@map("reconciliation_case_status")
+}
+
+model ReconciliationRun {
+  id          String                  @id @default(uuid()) @db.Uuid
+  periodStart DateTime                @map("period_start") @db.Timestamptz(6)
+  periodEnd   DateTime                @map("period_end") @db.Timestamptz(6)
+  status      ReconciliationRunStatus @default(QUEUED)
+  summary     Json?
+  error       String?
+  startedBy   String                  @map("started_by") @db.Uuid
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt DateTime?               @map("completed_at") @db.Timestamptz(6)
+
+  cases ReconciliationCase[]
+
+  @@index([createdAt])
+  @@map("reconciliation_runs")
+}
+
+model ReconciliationCase {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  runId               String                   @map("run_id") @db.Uuid
+  stream              String
+  kind                String
+  providerRef         String?                  @map("provider_ref")
+  internalRef         String?                  @map("internal_ref")
+  currency            String?                  @db.Char(3)
+  providerAmountMinor BigInt?                  @map("provider_amount_minor")
+  internalAmountMinor BigInt?                  @map("internal_amount_minor")
+  detail              String
+  status              ReconciliationCaseStatus @default(OPEN)
+  resolutionNote      String?                  @map("resolution_note")
+  resolvedBy          String?                  @map("resolved_by") @db.Uuid
+  resolvedAt          DateTime?                @map("resolved_at") @db.Timestamptz(6)
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  run ReconciliationRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([runId])
+  @@map("reconciliation_cases")
 }

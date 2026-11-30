@@ -41,8 +41,19 @@ export class ApprovalsService {
       permission: 'credit.adjust',
       href: '/admin/credits?tab=pending',
       load: async (actorId) => {
-        const rows = await this.prisma.creditAdjustment.findMany({ where: { status: 'PENDING_REVIEW' }, orderBy: { createdAt: 'asc' }, take: 200, include: { workspace: { select: { name: true } }, requester: { select: { email: true } } } });
+        const rows = await this.prisma.creditAdjustment.findMany({ where: { status: 'PENDING_REVIEW', batchId: null }, orderBy: { createdAt: 'asc' }, take: 200, include: { workspace: { select: { name: true } }, requester: { select: { email: true } } } });
         return rows.map((a) => ({ source: 'credit_adjustments', kind: a.reversesAdjustmentId ? 'Credit reversal' : 'Credit adjustment', id: a.id, title: `${a.reasonCode} · ${a.workspace.name}`, subject: a.workspace.name, requestedBy: a.requester.email, requestedById: a.requestedBy, requestedAt: a.createdAt, amount: { value: a.amount.toString(), unit: 'credits' }, href: '/admin/credits?tab=pending', selfRequested: a.requestedBy === actorId }));
+      },
+    },
+    {
+      key: 'credit_batches',
+      label: 'Bulk credit grants',
+      permission: 'credit.adjust',
+      href: '/admin/credits/bulk',
+      load: async (actorId) => {
+        const rows = await this.prisma.creditAdjustmentBatch.findMany({ where: { status: 'PENDING_REVIEW' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((b) => ({ source: 'credit_batches', kind: 'Bulk credit grant', id: b.id, title: `${b.reasonCode} · ${b.total} recipients`, subject: `${b.total} workspaces`, requestedBy: people.get(b.requestedBy) ?? b.requestedBy, requestedById: b.requestedBy, requestedAt: b.createdAt, amount: { value: b.amount.mul(b.total).toString(), unit: 'credits' }, href: `/admin/credits/bulk/${b.id}`, selfRequested: b.requestedBy === actorId }));
       },
     },
     {

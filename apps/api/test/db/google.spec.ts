@@ -4,6 +4,7 @@ import { startApp } from './app-harness';
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const idToken = (sub: string, email: string) => `x.${b64({ sub, email })}.y`;
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** Google API Integration Manual V1.1 §10 acceptance checks (Google endpoints stubbed). */
@@ -25,7 +26,7 @@ describe('Google integration (OAuth, tokens, sync)', () => {
       if (url.startsWith('https://www.googleapis.com/webmasters/v3/sites') && !url.includes('searchAnalytics')) return json(200, { siteEntry: [{ siteUrl: 'sc-domain:acme.test', permissionLevel: 'siteOwner' }] });
       if (url.includes('searchAnalytics/query')) {
         const body = JSON.parse(String(init?.body)) as { dimensions?: string[] };
-        if (body.dimensions?.[0] === 'date') return json(200, { rows: [{ keys: ['2026-10-20'], clicks: 10, impressions: 100, ctr: 0.1, position: 4.2 }, { keys: ['2026-10-21'], clicks: 12, impressions: 110, ctr: 0.109, position: 4.0 }] });
+        if (body.dimensions?.[0] === 'date') return json(200, { rows: [{ keys: [daysAgo(3)], clicks: 10, impressions: 100, ctr: 0.1, position: 4.2 }, { keys: [daysAgo(2)], clicks: 12, impressions: 110, ctr: 0.109, position: 4.0 }] });
         return json(200, { rows: [{ keys: [body.dimensions?.[0] === 'query' ? 'acme widgets' : 'https://acme.test/'], clicks: 22, impressions: 210, ctr: 0.104, position: 4.1 }] });
       }
       return realFetch(input as RequestInfo, init);

@@ -6,10 +6,11 @@ import { OperationsController } from './operations.controller';
 import { OperationsService } from './operations.service';
 import { CommerceAdminController } from './commerce-admin.controller';
 import { CommerceAdminService } from './commerce-admin.service';
+import { CreditBatchService } from './credit-batch.service';
 
 @Module({
   imports: [UsersModule, BillingModule],
   controllers: [AdminController, OperationsController, CommerceAdminController],
-  providers: [OperationsService, CommerceAdminService],
+  providers: [OperationsService, CommerceAdminService, CreditBatchService],
 })
 export class AdminModule {}

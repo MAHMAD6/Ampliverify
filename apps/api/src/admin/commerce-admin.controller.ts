@@ -26,6 +26,7 @@ import { CurrentActor } from '../common/decorators/current-actor.decorator';
 import { AuthenticatedActor } from '../common/types/actor.type';
 import { requestMeta } from '../common/types/request-meta.type';
 import { CommerceAdminService } from './commerce-admin.service';
+import { CreditBatchService } from './credit-batch.service';
 
 class PlanDto {
   @IsOptional()
@@ -173,6 +174,45 @@ class AdjustmentDto {
   @MinLength(3)
   @MaxLength(2000)
   internalNote: string;
+
+  /** Lot expiry for added credits; required for promotional credits. */
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
+}
+
+class CreditBatchDto {
+  @IsIn(['CREDIT', 'PROMOTIONAL_CREDIT'])
+  type: 'CREDIT' | 'PROMOTIONAL_CREDIT';
+
+  @IsNumber()
+  @Min(0.0001)
+  amount: number;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(60)
+  reasonCode: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(2000)
+  internalNote: string;
+
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
+
+  @IsArray()
+  @ArrayMaxSize(5000)
+  @IsString({ each: true })
+  @MaxLength(320, { each: true })
+  targets: string[];
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(120)
+  idempotencyKey: string;
 }
 
 class ReviewDto {
@@ -189,7 +229,10 @@ class ReverseDto {
 
 @Controller('admin')
 export class CommerceAdminController {
-  constructor(private readonly commerce: CommerceAdminService) {}
+  constructor(
+    private readonly commerce: CommerceAdminService,
+    private readonly batches_: CreditBatchService,
+  ) {}
 
   @Get('plans')
   plans(@CurrentActor() actor: AuthenticatedActor) {
@@ -289,6 +332,31 @@ export class CommerceAdminController {
   @Post('credit-adjustments/:id/review')
   review(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviewDto, @Req() req: Request) {
     return this.commerce.reviewAdjustment(actor.userId, id, dto.approve, requestMeta(req));
+  }
+
+  @Get('credit-batches')
+  batches(@CurrentActor() actor: AuthenticatedActor) {
+    return this.batches_.list(actor.userId);
+  }
+
+  @Post('credit-batches')
+  createBatch(@CurrentActor() actor: AuthenticatedActor, @Body() dto: CreditBatchDto, @Req() req: Request) {
+    return this.batches_.create(actor.userId, dto, requestMeta(req));
+  }
+
+  @Get('credit-batches/:id')
+  batch(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.batches_.get(actor.userId, id);
+  }
+
+  @Post('credit-batches/:id/review')
+  reviewBatch(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviewDto, @Req() req: Request) {
+    return this.batches_.review(actor, id, dto.approve, requestMeta(req));
+  }
+
+  @Post('credit-batches/:id/retry')
+  retryBatch(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    return this.batches_.retry(actor, id, requestMeta(req));
   }
 
   @Post('credit-adjustments/:id/reverse')
