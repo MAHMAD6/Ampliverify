@@ -55,8 +55,8 @@ export function JobEditor({ job }: { job: AdminJob | null }) {
               <ButtonLink href={`/admin/careers/applications?job=${job.id}`} variant="secondary">
                 Applications ({job._count.applications})
               </ButtonLink>
-              <ActionButton variant="ghost" method="DELETE" path={`/admin/jobs/${job.id}`} confirm={`Delete “${job.title}”? Openings with applications should be closed instead.`} redirectTo="/admin/careers">
-                Delete
+              <ActionButton variant="ghost" method="DELETE" path={`/admin/jobs/${job.id}`} confirm={`Move “${job.title}” to the trash? It leaves the careers page at once; applications are kept and it can be restored from Trash & Recovery.`} redirectTo="/admin/careers">
+                Move to Trash
               </ActionButton>
             </span>
           ) : (

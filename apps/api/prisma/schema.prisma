@@ -2262,6 +2262,8 @@ model MediaAsset {
   mimeType   String   @map("mime_type")
   sizeBytes  BigInt   @map("size_bytes")
   altText    String?  @map("alt_text")
+  /// CLEAN, or NOT_SCANNED when no malware scanner is configured.
+  scanResult String?  @map("scan_result")
   uploadedBy String   @map("uploaded_by") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -4356,4 +4358,90 @@ model PartnerLedgerEntry {
   @@index([partnerId, createdAt])
   @@index([sourceType, sourceId])
   @@map("partner_ledger")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Super Admin V12 WP5: content revisions, trash & recovery, media references
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum ContentRevisionState {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  REJECTED
+  SUPERSEDED
+
+  @@map("content_revision_state")
+}
+
+/// A version of an article: draft → review → approved → scheduled/published.
+/// The live row keeps serving the published version until a revision is published.
+model ContentRevision {
+  id           String               @id @default(uuid()) @db.Uuid
+  /// BLOG, GUIDE, HELP or CASE_STUDY.
+  kind         String
+  contentId    String               @map("content_id") @db.Uuid
+  version      Int
+  state        ContentRevisionState @default(DRAFT)
+  title        String
+  bodyRef      String               @map("body_ref")
+  /// Excerpt, SEO fields, featured image and case-study fields of this version.
+  fields       Json                 @default("{}")
+  createdBy    String               @map("created_by") @db.Uuid
+  submittedAt  DateTime?            @map("submitted_at") @db.Timestamptz(6)
+  reviewedBy   String?              @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime?            @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote   String?              @map("review_note")
+  scheduledFor DateTime?            @map("scheduled_for") @db.Timestamptz(6)
+  publishedAt  DateTime?            @map("published_at") @db.Timestamptz(6)
+  publishedBy  String?              @map("published_by") @db.Uuid
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([kind, contentId, version])
+  @@index([state, scheduledFor])
+  @@index([kind, contentId, state])
+  @@map("content_revisions")
+}
+
+/// Trash & Recovery. An item is in the trash while restoredAt and purgedAt are empty.
+model ContentTrashItem {
+  id               String    @id @default(uuid()) @db.Uuid
+  /// BLOG, GUIDE, HELP, CASE_STUDY or JOB.
+  kind             String
+  contentId        String    @map("content_id") @db.Uuid
+  title            String
+  previousStatus   String    @map("previous_status")
+  reason           String?
+  trashedBy        String    @map("trashed_by") @db.Uuid
+  trashedAt        DateTime  @default(now()) @map("trashed_at") @db.Timestamptz(6)
+  legalHold        Boolean   @default(false) @map("legal_hold")
+  legalHoldReason  String?   @map("legal_hold_reason")
+  legalHoldBy      String?   @map("legal_hold_by") @db.Uuid
+  purgeRequestedBy String?   @map("purge_requested_by") @db.Uuid
+  purgeRequestedAt DateTime? @map("purge_requested_at") @db.Timestamptz(6)
+  purgeReason      String?   @map("purge_reason")
+  restoredBy       String?   @map("restored_by") @db.Uuid
+  restoredAt       DateTime? @map("restored_at") @db.Timestamptz(6)
+  purgedBy         String?   @map("purged_by") @db.Uuid
+  purgedAt         DateTime? @map("purged_at") @db.Timestamptz(6)
+
+  @@index([kind, contentId])
+  @@index([trashedAt])
+  @@map("content_trash")
+}
+
+/// Media library files referenced from article bodies (live or revision), checked before deletion.
+model ContentMediaRef {
+  mediaId   String   @map("media_id") @db.Uuid
+  /// BLOG, GUIDE, HELP, CASE_STUDY or REVISION.
+  ownerKind String   @map("owner_kind")
+  ownerId   String   @map("owner_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([mediaId, ownerKind, ownerId])
+  @@index([ownerKind, ownerId])
+  @@map("content_media_refs")
 }

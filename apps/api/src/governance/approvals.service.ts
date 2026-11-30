@@ -100,6 +100,28 @@ export class ApprovalsService {
       },
     },
     {
+      key: 'content_revisions',
+      label: 'Content revisions',
+      permission: 'cms.publish',
+      href: '/admin/content/revisions?tab=review',
+      load: async (actorId) => {
+        const rows = await this.prisma.contentRevision.findMany({ where: { state: 'IN_REVIEW' }, orderBy: { submittedAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.createdBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'content_revisions', kind: 'Content revision', id: r.id, title: `${r.title} · v${r.version}`, subject: r.kind.toLowerCase().replace('_', ' '), requestedBy: people.get(r.createdBy) ?? r.createdBy, requestedById: r.createdBy, requestedAt: r.submittedAt ?? r.updatedAt, amount: null, href: '/admin/content/revisions?tab=review', selfRequested: r.createdBy === actorId }));
+      },
+    },
+    {
+      key: 'content_purges',
+      label: 'Content purges',
+      permission: 'cms.purge',
+      href: '/admin/content/trash?tab=purge',
+      load: async (actorId) => {
+        const rows = await this.prisma.contentTrashItem.findMany({ where: { purgeRequestedAt: { not: null }, purgedAt: null, restoredAt: null }, orderBy: { purgeRequestedAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.purgeRequestedBy!))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'content_purges', kind: r.legalHold ? 'Content purge (legal hold)' : 'Content purge', id: r.id, title: r.title, subject: r.kind.toLowerCase().replace('_', ' '), requestedBy: people.get(r.purgeRequestedBy!) ?? r.purgeRequestedBy, requestedById: r.purgeRequestedBy, requestedAt: r.purgeRequestedAt!, amount: null, href: '/admin/content/trash?tab=purge', selfRequested: r.purgeRequestedBy === actorId }));
+      },
+    },
+    {
       key: 'seller_verification',
       label: 'Seller verification',
       permission: 'marketplace.manage',

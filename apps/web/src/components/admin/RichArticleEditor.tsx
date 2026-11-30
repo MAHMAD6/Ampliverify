@@ -775,7 +775,7 @@ export function RichArticleEditor({
               icon={<Trash2 size={16} />}
               onClick={() =>
                 start(async () => {
-                  if (!window.confirm(`Delete “${st.title}” permanently?`)) return;
+                  if (!window.confirm(`Move “${st.title}” to the trash? It can be restored from Trash & Recovery.`)) return;
                   const r = await apiAction('DELETE', `/admin/content/${kind}/${id}`, undefined, [k.admin]);
                   if (!r.ok) return setMsg({ ok: false, text: r.message });
                   router.push(k.admin);

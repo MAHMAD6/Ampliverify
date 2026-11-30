@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { CmsContentType, Prisma, PublishStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,7 +8,8 @@ import { AuditService } from '../audit/audit.service';
 import { ContentStorageService } from '../storage/content-storage.service';
 import { RequestMeta } from '../common/types/request-meta.type';
 import { slugify } from '../common/utils/slug';
-import { detectFileType, IMAGE_TYPES, VIDEO_TYPES } from '../storage/file-safety';
+import { detectFileType, IMAGE_TYPES, scanWithClamAv, VIDEO_TYPES } from '../storage/file-safety';
+import { ContentWorkflowService, REVISION_FIELD_KEYS, RevisionFields } from './content-workflow.service';
 
 export type ArticleKind = 'BLOG' | 'GUIDE' | 'HELP' | 'CASE_STUDY';
 
@@ -64,6 +66,8 @@ export class CmsService {
     private readonly rbac: RbacService,
     private readonly auditLog: AuditService,
     private readonly storage: ContentStorageService,
+    private readonly workflow: ContentWorkflowService,
+    private readonly config: ConfigService,
   ) {}
 
   private guard(userId: string) {
@@ -108,10 +112,15 @@ export class CmsService {
       take: 500,
       ...(kind === 'BLOG' ? { include: { author: { select: { id: true, displayName: true } }, category: true, tags: { include: { tag: true } } } } : kind === 'CASE_STUDY' ? {} : { include: { category: true } }),
     });
-    return rows.map((r) => {
-      const { bodyRef: _b, ...rest } = r as Record<string, unknown> & { bodyRef?: string };
-      return rest;
-    });
+    const trashed = await this.workflow.trashedIds(kind);
+    const open = await this.prisma.contentRevision.findMany({ where: { kind, contentId: { in: rows.map((r) => r.id as string) }, state: { in: ['DRAFT', 'IN_REVIEW', 'APPROVED', 'SCHEDULED', 'REJECTED'] } }, select: { contentId: true, state: true } });
+    const pending = new Map(open.map((o) => [o.contentId, o.state]));
+    return rows
+      .filter((r) => !trashed.has(r.id as string))
+      .map((r) => {
+        const { bodyRef: _b, ...rest } = r as Record<string, unknown> & { bodyRef?: string };
+        return { ...rest, pendingRevision: pending.get(r.id as string) ?? null };
+      });
   }
 
   async getArticle(userId: string, kind: ArticleKind, id: string) {
@@ -128,7 +137,9 @@ export class CmsService {
     });
     if (!row) throw new NotFoundException({ code: 'CONTENT_NOT_FOUND', message: 'Content not found.' });
     const { bodyRef, ...rest } = row as Record<string, unknown> & { bodyRef: string };
-    return { ...rest, body: (await this.storage.readText(bodyRef)) ?? '' };
+    const [open, trashed] = await Promise.all([this.workflow.openRevision(kind, id), this.workflow.activeTrash(kind, [id])]);
+    const revision = open ? await this.workflow.revisionWithBody(open.id) : null;
+    return { ...rest, body: (await this.storage.readText(bodyRef)) ?? '', revision, inTrash: trashed.length > 0 };
   }
 
   private async uniqueSlug(kind: ArticleKind, wanted: string, exceptId?: string) {
@@ -152,6 +163,7 @@ export class CmsService {
     await this.guard(userId);
     if (!input.title?.trim()) throw new BadRequestException({ code: 'TITLE_REQUIRED', message: 'Enter a title.' });
     if (kind === 'CASE_STUDY' && !input.customerName?.trim()) throw new BadRequestException({ code: 'CUSTOMER_REQUIRED', message: 'Enter the customer name.' });
+    if (input.status === 'PUBLISHED') await this.assertCanPublish(userId);
     const id = randomUUID();
     const bodyRef = `cms/${kind.toLowerCase()}/${id}.md`;
     await this.storage.writeText(bodyRef, input.body ?? '');
@@ -180,6 +192,8 @@ export class CmsService {
     if (RICH.includes(kind) && input.tags) await this.setTags(kind, id, input.tags);
     if (kind === 'GUIDE' && input.relatedIds) await this.setRelated(id, input.relatedIds);
     await this.audit(userId, `content.${kind.toLowerCase()}.create`, kind.toLowerCase(), id, { title: data.title as string, status: String(row.status) }, meta);
+    if (row.status === 'PUBLISHED') await this.workflow.snapshotPublished(kind, id, userId);
+    else await this.workflow.setMediaRefs(kind, id, input.body ?? '');
     return this.getArticle(userId, kind, id);
   }
 
@@ -187,7 +201,19 @@ export class CmsService {
     await this.guard(userId);
     const current = (await delegate(this.prisma, kind).findUnique({ where: { id } })) as (Record<string, unknown> & { bodyRef: string; status: PublishStatus; publishedAt: Date | null; title: string }) | null;
     if (!current) throw new NotFoundException({ code: 'CONTENT_NOT_FOUND', message: 'Content not found.' });
-    if (input.body !== undefined) await this.storage.writeText(current.bodyRef, input.body);
+    const nextStatus = input.status ?? current.status;
+    if (nextStatus === 'PUBLISHED' && current.status !== 'PUBLISHED') await this.assertCanPublish(userId);
+    if (current.status === 'PUBLISHED' && nextStatus === 'PUBLISHED') {
+      // Live content is never edited in place (AT-052): changes become the open draft revision.
+      const changed = await this.revisableChanges(kind, current, input);
+      if (changed) await this.workflow.saveDraft(userId, kind, id, changed, meta);
+      input = { ...input };
+      for (const k of ['title', 'body', ...REVISION_FIELD_KEYS] as const) delete (input as Record<string, unknown>)[k];
+    }
+    if (input.body !== undefined) {
+      await this.storage.writeText(current.bodyRef, input.body);
+      await this.workflow.setMediaRefs(kind, id, input.body);
+    }
     const data: Record<string, unknown> = {
       ...(input.title !== undefined && { title: input.title.trim() }),
       ...(input.slug !== undefined && { slug: await this.uniqueSlug(kind, input.slug, id) }),
@@ -216,7 +242,33 @@ export class CmsService {
     if (kind === 'GUIDE' && input.relatedIds) await this.setRelated(id, input.relatedIds);
     const action = input.status === 'PUBLISHED' && current.status !== 'PUBLISHED' ? 'publish' : input.status === 'ARCHIVED' ? 'archive' : 'update';
     await this.audit(userId, `content.${kind.toLowerCase()}.${action}`, kind.toLowerCase(), id, { title: (data.title as string) ?? current.title, status: (data.status as string) ?? current.status }, meta);
+    if (action === 'publish') await this.workflow.snapshotPublished(kind, id, userId);
+    else if (current.status === 'PUBLISHED' && nextStatus !== 'PUBLISHED') {
+      const row = (await delegate(this.prisma, kind).findUnique({ where: { id } })) as { slug: string } | null;
+      if (row) await this.workflow.invalidate(kind, row.slug);
+    }
     return this.getArticle(userId, kind, id);
+  }
+
+  private async assertCanPublish(userId: string) {
+    if (!(await this.workflow.canPublish(userId))) throw new ForbiddenException({ code: 'PUBLISH_PERMISSION_REQUIRED', message: 'Submit this for review; a content publisher makes it live.' });
+  }
+
+  /** The revisable fields of an update that differ from the open revision (or, without one, the live version). */
+  private async revisableChanges(kind: ArticleKind, current: Record<string, unknown> & { bodyRef: string; title: string }, input: ArticleInput) {
+    const open = await this.workflow.openRevision(kind, current.id as string);
+    const base: RevisionFields & { title: string; body: string } = open
+      ? { ...(open.fields as RevisionFields), title: open.title, body: (await this.storage.readText(open.bodyRef)) ?? '' }
+      : { ...this.workflow.liveFields(kind, current as never), title: current.title, body: (await this.storage.readText(current.bodyRef)) ?? '' };
+    const out: Partial<RevisionFields & { title: string; body: string }> = {};
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (input.title !== undefined && input.title.trim() !== base.title) out.title = input.title.trim();
+    if (input.body !== undefined && input.body !== base.body) out.body = input.body;
+    for (const k of REVISION_FIELD_KEYS) {
+      const v = (input as Record<string, unknown>)[k];
+      if (v !== undefined && !same(v, (base as Record<string, unknown>)[k])) (out as Record<string, unknown>)[k] = v;
+    }
+    return Object.keys(out).length ? out : null;
   }
 
   async deleteArticle(userId: string, kind: ArticleKind, id: string, meta?: RequestMeta) {
@@ -224,11 +276,10 @@ export class CmsService {
     const current = (await delegate(this.prisma, kind).findUnique({ where: { id } })) as { bodyRef: string; status: PublishStatus; title: string } | null;
     if (!current) throw new NotFoundException({ code: 'CONTENT_NOT_FOUND', message: 'Content not found.' });
     if (current.status === 'PUBLISHED') throw new ConflictException({ code: 'CONTENT_PUBLISHED', message: 'Unpublish or archive the item before deleting it.' });
-    if (kind === 'BLOG') await this.prisma.blogPostTag.deleteMany({ where: { postId: id } });
-    await delegate(this.prisma, kind).delete({ where: { id } });
-    await this.storage.delete(current.bodyRef).catch(() => undefined);
-    await this.audit(userId, `content.${kind.toLowerCase()}.delete`, kind.toLowerCase(), id, { title: current.title }, meta);
-    return { id, deleted: true };
+    // Moves to Trash & Recovery; permanent purge is a separate, two-person step.
+    await this.workflow.moveToTrash(userId, kind, id, current.title, current.status, undefined, meta);
+    await delegate(this.prisma, kind).update({ where: { id }, data: { status: 'ARCHIVED' } });
+    return { id, deleted: true, trashed: true };
   }
 
   private displaySettings(input: ArticleInput) {
@@ -343,7 +394,9 @@ export class CmsService {
       take: 500,
       include: { uploader: { select: { displayName: true, email: true } }, _count: { select: { blogPosts: true, guides: true, authorAvatars: true } } },
     });
-    return rows.map((m) => ({ ...m, kind: m.mimeType.startsWith('video/') ? 'video' : 'image', url: `/api/v1/public/media/${m.id}` }));
+    const refs = await this.prisma.contentMediaRef.groupBy({ by: ['mediaId'], where: { mediaId: { in: rows.map((r) => r.id) } }, _count: true });
+    const refCount = new Map(refs.map((r) => [r.mediaId, r._count]));
+    return rows.map((m) => ({ ...m, bodyRefs: refCount.get(m.id) ?? 0, kind: m.mimeType.startsWith('video/') ? 'video' : 'image', url: `/api/v1/public/media/${m.id}` }));
   }
 
   async upload(userId: string, file: { buffer: Buffer; originalname: string; size: number } | undefined, altText: string | undefined, meta?: RequestMeta) {
@@ -355,11 +408,19 @@ export class CmsService {
     if (file.size > (video ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
       throw new BadRequestException({ code: 'FILE_TOO_LARGE', message: video ? 'Videos must be 50 MB or smaller.' : 'Images must be 10 MB or smaller.' });
     }
+    // Malware check before anything is stored (AT-056); files that fail are never kept.
+    const scan = await scanWithClamAv(file.buffer, this.config.get<string>('CLAMAV_HOST'), Number(this.config.get('CLAMAV_PORT') ?? 3310));
+    if (scan === 'INFECTED') {
+      await this.audit(userId, 'content.media.rejected', 'media_asset', null, { mimeType: type.mime, reason: 'MALWARE_DETECTED' }, meta);
+      throw new BadRequestException({ code: 'MALWARE_DETECTED', message: 'The file was rejected by the malware scan.' });
+    }
+    if (scan === 'FAILED') throw new ServiceUnavailableException({ code: 'SCAN_FAILED', message: 'The malware scan could not be completed. Try again shortly.' });
+    if (scan === null && this.config.get<string>('CMS_MEDIA_SCAN') === 'required') throw new ServiceUnavailableException({ code: 'SCANNER_UNAVAILABLE', message: 'Malware scanning is required but not configured.' });
     const id = randomUUID();
     const storageKey = `media/${id}.${type.ext}`;
     await this.storage.writeBuffer(storageKey, file.buffer, type.mime);
-    const asset = await this.prisma.mediaAsset.create({ data: { id, storageKey, mimeType: type.mime, sizeBytes: BigInt(file.size), altText: altText?.trim() || null, uploadedBy: userId } });
-    await this.audit(userId, 'content.media.upload', 'media_asset', id, { mimeType: type.mime, size: file.size }, meta);
+    const asset = await this.prisma.mediaAsset.create({ data: { id, storageKey, mimeType: type.mime, sizeBytes: BigInt(file.size), altText: altText?.trim() || null, scanResult: scan ?? 'NOT_SCANNED', uploadedBy: userId } });
+    await this.audit(userId, 'content.media.upload', 'media_asset', id, { mimeType: type.mime, size: file.size, scan: scan ?? 'NOT_SCANNED' }, meta);
     return { ...asset, url: `/api/v1/public/media/${id}` };
   }
 
@@ -375,6 +436,9 @@ export class CmsService {
     if (asset._count.blogPosts || asset._count.guides || asset._count.authorAvatars) {
       throw new ConflictException({ code: 'MEDIA_IN_USE', message: 'This file is used as a featured image or author photo.' });
     }
+    // Shared assets: bodies (live and draft revisions) and case-study covers are checked before deletion (AT-057).
+    const [refs, covers] = await Promise.all([this.prisma.contentMediaRef.count({ where: { mediaId: id } }), this.prisma.caseStudy.count({ where: { coverMediaId: id } })]);
+    if (refs || covers) throw new ConflictException({ code: 'MEDIA_IN_USE', message: `This file is used in ${refs + covers} article(s) or drafts. Remove it from them first.` });
     await this.prisma.mediaAsset.delete({ where: { id } });
     await this.storage.delete(asset.storageKey).catch(() => undefined);
     await this.audit(userId, 'content.media.delete', 'media_asset', id, undefined, meta);

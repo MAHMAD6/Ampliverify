@@ -12,6 +12,7 @@ import { EmailService } from '../notifications/email.service';
 import { RequestMeta } from '../common/types/request-meta.type';
 import { slugify } from '../common/utils/slug';
 import { detectFileType, DOCUMENT_TYPES, scanWithClamAv } from '../storage/file-safety';
+import { ContentWorkflowService } from './content-workflow.service';
 
 export type JobInput = {
   title?: string;
@@ -66,6 +67,7 @@ export class CareersService implements OnModuleInit {
     private readonly email: EmailService,
     private readonly config: ConfigService,
     private readonly platform: PlatformService,
+    private readonly workflow: ContentWorkflowService,
   ) {}
 
   onModuleInit() {
@@ -80,8 +82,9 @@ export class CareersService implements OnModuleInit {
 
   async list(userId: string, status?: JobStatus) {
     await this.guard(userId);
+    const trashed = [...(await this.workflow.trashedIds('JOB'))];
     return this.prisma.jobOpening.findMany({
-      where: status ? { status } : {},
+      where: { ...(status ? { status } : {}), ...(trashed.length ? { id: { notIn: trashed } } : {}) },
       orderBy: { updatedAt: 'desc' },
       include: { _count: { select: { applications: true } } },
     });
@@ -175,13 +178,12 @@ export class CareersService implements OnModuleInit {
 
   async remove(userId: string, id: string, meta?: RequestMeta) {
     await this.guard(userId);
-    const job = await this.prisma.jobOpening.findUnique({ where: { id }, include: { _count: { select: { applications: true } } } });
+    const job = await this.prisma.jobOpening.findUnique({ where: { id } });
     if (!job) throw new NotFoundException({ code: 'JOB_NOT_FOUND', message: 'Job opening not found.' });
-    if (job._count.applications) throw new ConflictException({ code: 'JOB_HAS_APPLICATIONS', message: 'Archive this opening instead; it has applications.' });
-    await this.prisma.jobOpening.delete({ where: { id } });
-    await this.storage.delete(job.descriptionRef).catch(() => undefined);
-    await this.auditLog.record({ actorUserId: userId, actorRole: 'admin', action: 'job.delete', targetType: 'job_opening', targetId: id, requestMeta: meta });
-    return { id, deleted: true };
+    // Trash & Recovery (AT-053): the public vacancy disappears at once; applications are retained.
+    await this.workflow.moveToTrash(userId, 'JOB', id, job.title, job.status, undefined, meta);
+    await this.prisma.jobOpening.update({ where: { id }, data: { status: 'ARCHIVED', closedAt: job.closedAt ?? new Date() } });
+    return { id, deleted: true, trashed: true };
   }
 
   // ── Applications (admin) ───────────────────────────────────────────────

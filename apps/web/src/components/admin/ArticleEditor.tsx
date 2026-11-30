@@ -62,7 +62,7 @@ export function ArticleEditor({
                   View live
                 </a>
               )}
-              <ActionButton variant="ghost" method="DELETE" path={path} confirm={`Delete “${article.title}” permanently?`} redirectTo={k.admin}>
+              <ActionButton variant="ghost" method="DELETE" path={path} confirm={`Move “${article.title}” to the trash? It can be restored from Trash & Recovery.`} redirectTo={k.admin}>
                 Delete
               </ActionButton>
             </span>

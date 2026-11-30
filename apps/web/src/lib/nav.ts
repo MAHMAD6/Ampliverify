@@ -324,6 +324,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Content Management',
     items: [
       { key: 'content', label: 'Content Overview', href: '/admin/content' },
+      { key: 'content-revisions', label: 'Content Review & Scheduling', href: '/admin/content/revisions' },
       { key: 'blog', label: 'Blog Posts', href: '/admin/blog' },
       { key: 'resources', label: 'Guides', href: '/admin/resources' },
       { key: 'help', label: 'Help Center', href: '/admin/help' },
@@ -339,6 +340,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { key: 'comments', label: 'Comments', href: '/admin/comments' },
       { key: 'newsletter', label: 'Newsletter', href: '/admin/newsletter' },
       { key: 'media', label: 'Media Library', href: '/admin/media' },
+      { key: 'content-trash', label: 'Trash & Recovery', href: '/admin/content/trash' },
     ],
   },
   {

@@ -8,7 +8,7 @@ import s from '@/components/admin/media.module.css';
 
 export const metadata = { title: 'Media Library' };
 
-type Asset = { id: string; mimeType: string; sizeBytes: string; altText: string | null; createdAt: string; uploader: { displayName: string | null; email: string }; _count: { blogPosts: number; guides?: number; authorAvatars?: number } };
+type Asset = { id: string; mimeType: string; sizeBytes: string; altText: string | null; createdAt: string; uploader: { displayName: string | null; email: string }; _count: { blogPosts: number; guides?: number; authorAvatars?: number }; bodyRefs?: number; scanResult?: string | null };
 
 const kb = (b: string) => `${Math.max(1, Math.round(Number(b) / 1024)).toLocaleString('en-US')} KB`;
 
@@ -101,7 +101,7 @@ export default async function MediaLibraryPage({ searchParams }: { searchParams:
                 <ApiForm key={selected.id} method="PATCH" path={`/admin/media/${selected.id}`} submitLabel="Save Alt Text" successMessage="Saved.">
                   <Input name="altText" data-type="nullable" defaultValue={selected.altText ?? ''} maxLength={300} aria-label="Alt text" />
                 </ApiForm>
-                <ActionButton variant="ghost" method="DELETE" path={`/admin/media/${selected.id}`} confirm="Delete this file permanently?" redirectTo="/admin/media" disabled={selected._count.blogPosts + (selected._count.guides ?? 0) + (selected._count.authorAvatars ?? 0) > 0} title={selected._count.blogPosts + (selected._count.guides ?? 0) + (selected._count.authorAvatars ?? 0) ? 'Used as a featured image or author photo' : undefined}>
+                <ActionButton variant="ghost" method="DELETE" path={`/admin/media/${selected.id}`} confirm="Delete this file permanently?" redirectTo="/admin/media" disabled={selected._count.blogPosts + (selected._count.guides ?? 0) + (selected._count.authorAvatars ?? 0) + (selected.bodyRefs ?? 0) > 0} title={selected._count.blogPosts + (selected._count.guides ?? 0) + (selected._count.authorAvatars ?? 0) ? 'Used as a featured image or author photo' : selected.bodyRefs ? `Used in ${selected.bodyRefs} article body or draft` : undefined}>
                   Delete
                 </ActionButton>
               </aside>
