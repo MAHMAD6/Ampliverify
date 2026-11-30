@@ -344,6 +344,19 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     ],
   },
   {
+    key: 'comms-group',
+    label: 'Communications Center',
+    items: [
+      { key: 'chat-inbox', label: 'Live Chat', href: '/admin/comms' },
+      { key: 'direct-messages', label: 'Direct Messages', href: '/admin/comms/direct' },
+      { key: 'campaigns', label: 'Email Campaigns', href: '/admin/comms/campaigns' },
+      { key: 'announcements', label: 'Announcements', href: '/admin/comms/announcements' },
+      { key: 'communication-templates', label: 'Templates', href: '/admin/comms/templates' },
+      { key: 'delivery-report', label: 'Delivery Reports', href: '/admin/comms/delivery' },
+      { key: 'communications-settings', label: 'Communications Settings', href: '/admin/comms/settings' },
+    ],
+  },
+  {
     key: 'support-group',
     label: 'Support & Disputes',
     items: [

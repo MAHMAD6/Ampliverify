@@ -80,6 +80,7 @@ export default async function HelpSupportPage({ searchParams }: { searchParams: 
           )}
         </Panel>
         <Panel title="Useful Links" flushHead>
+          <KeyValue label="Live chat" value={<Link href="/app/help/chat" style={{ color: 'var(--blue)' }}>Chat with support</Link>} />
           <KeyValue label="Documentation" value={<Link href="/help" style={{ color: 'var(--blue)' }}>Open Help Center</Link>} />
           <KeyValue label="Account & Billing" value={<Link href="/app/billing" style={{ color: 'var(--blue)' }}>Open Billing & Plan</Link>} />
           <KeyValue label="Privacy" value={<Link href="/privacy" style={{ color: 'var(--blue)' }}>Open privacy information</Link>} />

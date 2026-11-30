@@ -149,6 +149,18 @@ describe('Communications', () => {
     for (const c of [mine, intruder, agent]) c.ws.close();
   });
 
+  it('lets agents open a direct conversation that only that customer sees', async () => {
+    const send = (by: TestUser, userId: string) => h.api().post('/api/v1/admin/chats').set(auth(by)).send({ userId, subject: 'About your listing', message: 'Please update the traffic proof.' });
+    await send(customer, other.id).expect(403);
+    const dm = (await send(adminA, customer.id).expect(201)).body.data;
+    expect(dm).toMatchObject({ customerId: customer.id, assignedTo: adminA.id });
+    expect(dm.messages[0]).toMatchObject({ isStaff: true });
+    expect((await h.api().get('/api/v1/user/chats').set(auth(customer)).expect(200)).body.data.map((c: { id: string }) => c.id)).toContain(dm.id);
+    await h.api().get(`/api/v1/user/chats/${dm.id}`).set(auth(other)).expect(404);
+    await h.api().post(`/api/v1/user/chats/${dm.id}/messages`).set(auth(customer)).send({ body: 'Done, thanks.' }).expect(201);
+    expect(await h.prisma.auditLog.count({ where: { eventType: 'chat.direct_message', targetId: dm.id } })).toBe(1);
+  });
+
   it('escalates a ticket into a dispute that holds the seller earnings (AT-062)', async () => {
     const buyer = await h.onboard('comms-buyer');
     const seller = await h.onboard('comms-seller');

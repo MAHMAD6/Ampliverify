@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { Field, KeyValue, Panel, Select, Textarea } from '@/components/ui';
+import { Field, Input, KeyValue, Panel, Select, Textarea } from '@/components/ui';
 import { ApiForm } from '@/components/ui/actions';
 import { AdminHeader } from '@/components/admin/AdminParts';
 import { StatusPill } from '@/components/admin/AdminList';
@@ -65,6 +65,15 @@ export default async function SupportTicketPage({ params }: { params: Promise<{ 
           <KeyValue label="Customer" value={<a href={`/admin/users/${t.user.id}`} style={{ color: 'var(--blue)' }}>{t.user.displayName ?? t.user.email}</a>} />
           <KeyValue label="Email" value={t.user.email} />
           <KeyValue label="Workspace" value={t.workspace.name} />
+          <details style={{ marginTop: 12 }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--blue)', fontSize: 13 }}>Escalate to marketplace dispute</summary>
+            <p style={{ fontSize: 13, color: 'var(--muted)', margin: '6px 0' }}>Opens a dispute on a paid order of this customer. The seller&apos;s earnings for that order are held until the dispute is resolved in Marketplace Management.</p>
+            <ApiForm path={`/admin/support-tickets/${t.id}/escalate`} submitLabel="Escalate" successMessage="Dispute opened; the seller's earnings for the order are on hold." revalidate={[`/admin/support/${t.id}`]}>
+              <Input name="orderId" required pattern="[0-9a-fA-F-]{36}" placeholder="Order ID" aria-label="Order ID" />
+              <Input name="reason" required minLength={5} maxLength={200} placeholder="Reason" aria-label="Reason" />
+              <Textarea name="details" required minLength={5} maxLength={5000} rows={3} placeholder="What the customer reported" aria-label="Details" />
+            </ApiForm>
+          </details>
           <div style={{ marginTop: 12 }}>
             <ApiForm method="PATCH" path={`/admin/support-tickets/${t.id}`} submitLabel="Change Status" successMessage="Status updated.">
               <Select name="status" defaultValue={t.status} aria-label="Status">

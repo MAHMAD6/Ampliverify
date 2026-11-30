@@ -57,6 +57,11 @@ class StartChatDto {
 class ChatMessageDto {
   @IsString() @MinLength(1) @MaxLength(4000) body: string;
 }
+class DirectMessageDto {
+  @IsUUID() userId: string;
+  @IsString() @MinLength(2) @MaxLength(200) subject: string;
+  @IsString() @MinLength(1) @MaxLength(4000) message: string;
+}
 class AssignDto {
   @IsOptional() @IsUUID() userId?: string | null;
 }
@@ -122,6 +127,11 @@ export class CommunicationsController {
   @Get('admin/chats')
   inbox(@CurrentActor() a: AuthenticatedActor, @Query('status') status?: string) {
     return this.chat.inbox(a.userId, status);
+  }
+
+  @Post('admin/chats')
+  directMessage(@CurrentActor() a: AuthenticatedActor, @Body() dto: DirectMessageDto) {
+    return this.chat.staffStart(a.userId, dto.userId, dto.subject, dto.message);
   }
 
   @Get('admin/chats/:id')

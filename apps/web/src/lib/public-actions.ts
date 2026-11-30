@@ -105,3 +105,9 @@ export async function newsletterToken(action: 'confirm' | 'unsubscribe', token: 
   if (!/^[\w-]{10,100}$/.test(token)) return { ok: false as const, message: 'This link is invalid.' };
   return send<{ subscribed?: boolean; unsubscribed?: boolean; unsubscribeToken?: string }>(`/public/newsletter/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
 }
+
+/** Signed one-click unsubscribe link from a marketing email (`/unsubscribe?e=…&s=…`). */
+export async function emailUnsubscribe(e: string, sig: string) {
+  if (!/^[\w-]{4,400}$/.test(e) || !/^[\w-]{20,100}$/.test(sig)) return { ok: false as const, message: 'This link is invalid.' };
+  return send<{ unsubscribed: boolean }>('/public/email/unsubscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ e, s: sig }) });
+}

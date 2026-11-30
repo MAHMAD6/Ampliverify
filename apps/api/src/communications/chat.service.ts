@@ -127,6 +127,18 @@ export class ChatService {
     return { ...c, customer };
   }
 
+  /** Direct message: an agent opens a conversation with one customer. */
+  async staffStart(userId: string, customerId: string, subject: string, body: string) {
+    const actor = await this.staff(userId);
+    if (customerId === userId) throw new ConflictException({ code: 'CUSTOMER_INVALID', message: 'Choose a customer other than yourself.' });
+    const customer = await this.prisma.user.findUnique({ where: { id: customerId }, select: { id: true } });
+    if (!customer) throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'User not found.' });
+    const c = await this.prisma.chatConversation.create({ data: { customerId, subject: subject.trim().slice(0, 200), assignedTo: userId } });
+    await this.audit.record({ actorUserId: userId, actorRole: 'admin', action: 'chat.direct_message', targetType: 'chat_conversation', targetId: c.id, afterState: { customerId } });
+    await this.post(actor, c.id, body);
+    return this.staffConversation(userId, c.id);
+  }
+
   async staffPost(userId: string, id: string, body: string) {
     return this.post(await this.staff(userId), id, body);
   }

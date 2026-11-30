@@ -8,6 +8,8 @@ import { apiGet } from '@/lib/api';
 import { getPlatformInfo } from '@/lib/platform';
 import { AccountRestrictions, type MyRestrictions } from '@/components/app/AccountRestrictions';
 import { ReferralClaim } from '@/components/app/ReferralClaim';
+import { Announcements } from '@/components/app/Announcements';
+import type { Announcement } from '@/lib/comms';
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -22,7 +24,9 @@ export default async function UserAppLayout({ children }: { children: React.Reac
       </AppShell>
     );
   }
-  const unread = me ? await apiGet<{ count: number }>('/user/notifications/unread-count', { auth: true }) : null;
+  const [unread, notices] = me
+    ? await Promise.all([apiGet<{ count: number }>('/user/notifications/unread-count', { auth: true }), apiGet<Announcement[]>('/user/announcements', { auth: true })])
+    : [null, null];
   // In maintenance mode the API refuses product requests except from platform administrators.
   const operator = platform.maintenance.enabled && me ? (await apiGet<{ permissions: string[] }>('/admin/me', { auth: true })).ok : false;
   // A partner referral link remembered before sign-up is claimed once (the API accepts new accounts only).
@@ -31,6 +35,7 @@ export default async function UserAppLayout({ children }: { children: React.Reac
   return (
     <AppShell me={me} projects={projects} selectedId={selectedProject?.id} unread={unread?.ok ? unread.data.count : 0}>
       {referral && <ReferralClaim />}
+      {notices?.ok && <Announcements items={notices.data} />}
       {platform.maintenance.enabled && operator && (
         <div style={{ marginBottom: 16 }}>
           <Notice tone="neutral" title="Maintenance mode is on.">

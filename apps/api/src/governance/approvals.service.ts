@@ -89,6 +89,28 @@ export class ApprovalsService {
       },
     },
     {
+      key: 'message_templates',
+      label: 'Email templates',
+      permission: 'comms.approve',
+      href: '/admin/comms/templates?tab=PENDING_APPROVAL',
+      load: async (actorId) => {
+        const rows = await this.prisma.messageTemplate.findMany({ where: { status: 'PENDING_APPROVAL' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'message_templates', kind: 'Email template', id: r.id, title: `${r.name} · ${r.key} v${r.version}`, subject: r.purpose.toLowerCase(), requestedBy: people.get(r.requestedBy) ?? r.requestedBy, requestedById: r.requestedBy, requestedAt: r.createdAt, amount: null, href: '/admin/comms/templates?tab=PENDING_APPROVAL', selfRequested: r.requestedBy === actorId }));
+      },
+    },
+    {
+      key: 'email_campaigns',
+      label: 'Email campaigns',
+      permission: 'comms.approve',
+      href: '/admin/comms/campaigns?tab=PENDING_APPROVAL',
+      load: async (actorId) => {
+        const rows = await this.prisma.emailCampaign.findMany({ where: { status: 'PENDING_APPROVAL' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'email_campaigns', kind: 'Email campaign', id: r.id, title: r.name, subject: `${r.audienceCount} confirmed subscribers`, requestedBy: people.get(r.requestedBy) ?? r.requestedBy, requestedById: r.requestedBy, requestedAt: r.createdAt, amount: null, href: '/admin/comms/campaigns?tab=PENDING_APPROVAL', selfRequested: r.requestedBy === actorId }));
+      },
+    },
+    {
       key: 'partner_applications',
       label: 'Partner applications',
       permission: 'partner.manage',
