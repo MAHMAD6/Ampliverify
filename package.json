@@ -23,6 +23,7 @@
     "body-parser": "^2.4.0",
     "multer": "2.5.0",
     "undici": "^7.30.1",
+    "effect": "^3.22.5",
     "zod": "^4.6.7",
     "@nestjs/platform-express": {
       "multer": "2.5.0"
