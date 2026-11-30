@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { Wrench } from 'lucide-react';
 import { AppShell } from '@/components/app/AppShell';
 import { EmptyState, Notice } from '@/components/ui';
@@ -6,6 +7,7 @@ import { getAppContext } from '@/lib/project';
 import { apiGet } from '@/lib/api';
 import { getPlatformInfo } from '@/lib/platform';
 import { AccountRestrictions, type MyRestrictions } from '@/components/app/AccountRestrictions';
+import { ReferralClaim } from '@/components/app/ReferralClaim';
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -23,9 +25,12 @@ export default async function UserAppLayout({ children }: { children: React.Reac
   const unread = me ? await apiGet<{ count: number }>('/user/notifications/unread-count', { auth: true }) : null;
   // In maintenance mode the API refuses product requests except from platform administrators.
   const operator = platform.maintenance.enabled && me ? (await apiGet<{ permissions: string[] }>('/admin/me', { auth: true })).ok : false;
+  // A partner referral link remembered before sign-up is claimed once (the API accepts new accounts only).
+  const referral = me && (await cookies()).has('av_ref');
   const message = platform.maintenance.message ?? 'AmpliVerify is undergoing scheduled maintenance. Please try again shortly.';
   return (
     <AppShell me={me} projects={projects} selectedId={selectedProject?.id} unread={unread?.ok ? unread.data.count : 0}>
+      {referral && <ReferralClaim />}
       {platform.maintenance.enabled && operator && (
         <div style={{ marginBottom: 16 }}>
           <Notice tone="neutral" title="Maintenance mode is on.">

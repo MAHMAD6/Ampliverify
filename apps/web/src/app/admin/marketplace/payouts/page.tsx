@@ -58,7 +58,7 @@ export default async function AdminPayouts({ searchParams }: { searchParams: Pro
                     </ActionButton>
                   )}
                   {(p.status === 'APPROVED' || p.status === 'FAILED') && (
-                    <ActionButton path={`/admin/marketplace/payouts/${p.id}/action`} body={{ action: 'PROCESS' }} size="sm" confirm={`Send ${money(p.amountMinor, p.currency)} to the seller now?`} successMessage="Transfer sent.">
+                    <ActionButton path={`/admin/marketplace/payouts/${p.id}/action`} body={{ action: 'PROCESS' }} size="sm" confirm={`Send ${money(p.amountMinor, p.currency)} to the seller now?`} successMessage="Transfer submitted. It is marked paid when Stripe confirms it.">
                       {p.status === 'FAILED' ? 'Retry transfer' : 'Process transfer'}
                     </ActionButton>
                   )}

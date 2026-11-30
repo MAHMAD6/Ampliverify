@@ -90,8 +90,8 @@ export const CHECK_STATUS: Record<string, Label> = { NOT_STARTED: lbl('Not start
 export const PAYOUT_STATUS: Record<string, Label> = {
   REQUESTED: lbl('Requested', 'amber'),
   APPROVED: lbl('Approved', 'blue'),
-  PROCESSING: lbl('Processing', 'blue'),
-  PAID: lbl('Paid', 'green'),
+  PROCESSING: lbl('Submitted to Stripe', 'blue'),
+  PAID: lbl('Paid to Stripe account', 'green'),
   FAILED: lbl('Failed', 'amber'),
   CANCELED: lbl('Canceled'),
 };

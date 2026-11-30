@@ -567,7 +567,7 @@ export class MarketplaceAdminController {
 
   @Post('payouts/:id/action')
   payoutAction(@CurrentActor() a: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PayoutActionDto) {
-    return this.commerce.adminPayoutAction(a.userId, id, dto.action, dto.note);
+    return this.commerce.adminPayoutAction(a, id, dto.action, dto.note);
   }
 
   @Post('ledger/adjustments')

@@ -67,6 +67,39 @@ export class ApprovalsService {
       },
     },
     {
+      key: 'commission_rules',
+      label: 'Commission rates',
+      permission: 'marketplace.commission',
+      href: '/admin/marketplace/commission?tab=pending',
+      load: async (actorId) => {
+        const rows = await this.prisma.commissionRule.findMany({ where: { status: 'PENDING_APPROVAL' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'commission_rules', kind: 'Commission rate', id: r.id, title: `${r.scope.toLowerCase()} ${r.targetKey ?? ''} · ${(r.rateBps / 100).toFixed(2)}% · v${r.version}`.replace(/\s+/g, ' '), subject: r.targetKey, requestedBy: people.get(r.requestedBy) ?? r.requestedBy, requestedById: r.requestedBy, requestedAt: r.createdAt, amount: null, href: '/admin/marketplace/commission?tab=pending', selfRequested: r.requestedBy === actorId }));
+      },
+    },
+    {
+      key: 'partner_programs',
+      label: 'Partner programs',
+      permission: 'partner.manage',
+      href: '/admin/partners/programs?tab=pending',
+      load: async (actorId) => {
+        const rows = await this.prisma.referralProgram.findMany({ where: { status: 'PENDING_APPROVAL' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'partner_programs', kind: 'Partner program', id: r.id, title: `${r.name} · ${(r.rateBps / 100).toFixed(2)}% · v${r.version}`, subject: r.kind === 'REFERRAL' ? 'Subscription referral' : 'Marketplace affiliate', requestedBy: people.get(r.requestedBy) ?? r.requestedBy, requestedById: r.requestedBy, requestedAt: r.createdAt, amount: null, href: '/admin/partners/programs?tab=pending', selfRequested: r.requestedBy === actorId }));
+      },
+    },
+    {
+      key: 'partner_applications',
+      label: 'Partner applications',
+      permission: 'partner.manage',
+      href: '/admin/partners/directory?tab=APPLIED',
+      load: async (actorId) => {
+        const rows = await this.prisma.partnerAccount.findMany({ where: { status: 'APPLIED' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'partner_applications', kind: 'Partner application', id: r.id, title: `${r.displayName} · ${r.country}`, subject: people.get(r.userId) ?? null, requestedBy: people.get(r.userId) ?? r.userId, requestedById: r.userId, requestedAt: r.createdAt, amount: null, href: '/admin/partners/directory?tab=APPLIED', selfRequested: r.userId === actorId }));
+      },
+    },
+    {
       key: 'seller_verification',
       label: 'Seller verification',
       permission: 'marketplace.manage',

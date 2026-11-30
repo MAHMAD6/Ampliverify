@@ -4226,3 +4226,134 @@ model CommissionRule {
   @@index([status, createdAt])
   @@map("commission_rules")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Partnerships & Affiliates (V12 group; Business Rules §3–4; AT-041 – AT-044).
+// Partners apply, sign an agreement and receive a referral code. Earnings are
+// posted to an append-only partner ledger only under an ACTIVE program
+// (two-person approval) and only from eligible paid invoices. Partner payout
+// thresholds, rails, tax collection and cadence are OPEN business decisions:
+// partner payouts stay disabled until a program records approved terms.
+// Partner balances are liabilities reported apart from vendor earnings.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum PartnerKind {
+  AFFILIATE
+  REFERRAL
+
+  @@map("partner_kind")
+}
+
+enum PartnerStatus {
+  APPLIED
+  APPROVED
+  REJECTED
+  SUSPENDED
+
+  @@map("partner_status")
+}
+
+enum ReferralProgramStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  RETIRED
+
+  @@map("referral_program_status")
+}
+
+enum PartnerLedgerType {
+  EARNING
+  REVERSAL
+  PAYOUT
+  PAYOUT_REVERSAL
+  ADJUSTMENT
+
+  @@map("partner_ledger_type")
+}
+
+model PartnerAccount {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @unique @map("user_id") @db.Uuid
+  kind              PartnerKind
+  status            PartnerStatus @default(APPLIED)
+  displayName       String        @map("display_name")
+  website           String?
+  country           String        @db.Char(2)
+  code              String        @unique
+  applicationNote   String?       @map("application_note")
+  agreementRef      String?       @map("agreement_ref")
+  agreementVersion  String?       @map("agreement_version")
+  agreementSignedAt DateTime?     @map("agreement_signed_at") @db.Timestamptz(6)
+  decisionNote      String?       @map("decision_note")
+  decidedBy         String?       @map("decided_by") @db.Uuid
+  decidedAt         DateTime?     @map("decided_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  referrals PartnerReferral[]
+  ledger    PartnerLedgerEntry[]
+
+  @@index([status, createdAt])
+  @@map("partner_accounts")
+}
+
+model ReferralProgram {
+  id                   String                @id @default(uuid()) @db.Uuid
+  kind                 PartnerKind
+  name                 String
+  /// Share of the eligible invoice amount (excluding tax), in basis points.
+  rateBps              Int                   @map("rate_bps")
+  /// Months after attribution during which paid invoices earn; null = first invoice only.
+  durationMonths       Int?                  @map("duration_months")
+  holdDays             Int                   @map("hold_days")
+  /// Approved partner payout terms; null keeps partner payouts disabled.
+  payoutThresholdMinor BigInt?               @map("payout_threshold_minor")
+  currency             String                @db.Char(3)
+  status               ReferralProgramStatus @default(PENDING_APPROVAL)
+  version              Int
+  note                 String
+  requestedBy          String                @map("requested_by") @db.Uuid
+  reviewedBy           String?               @map("reviewed_by") @db.Uuid
+  reviewedAt           DateTime?             @map("reviewed_at") @db.Timestamptz(6)
+  decisionNote         String?               @map("decision_note")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([kind, status])
+  @@map("referral_programs")
+}
+
+model PartnerReferral {
+  id             String   @id @default(uuid()) @db.Uuid
+  partnerId      String   @map("partner_id") @db.Uuid
+  referredUserId String   @unique @map("referred_user_id") @db.Uuid
+  source         String
+  attributedAt   DateTime @default(now()) @map("attributed_at") @db.Timestamptz(6)
+
+  partner PartnerAccount @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, attributedAt])
+  @@map("partner_referrals")
+}
+
+model PartnerLedgerEntry {
+  id             String            @id @default(uuid()) @db.Uuid
+  partnerId      String            @map("partner_id") @db.Uuid
+  type           PartnerLedgerType
+  amountMinor    BigInt            @map("amount_minor")
+  currency       String            @db.Char(3)
+  programId      String?           @map("program_id") @db.Uuid
+  sourceType     String?           @map("source_type")
+  sourceId       String?           @map("source_id")
+  idempotencyKey String            @unique @map("idempotency_key")
+  availableAt    DateTime          @default(now()) @map("available_at") @db.Timestamptz(6)
+  memo           String?
+  createdBy      String?           @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partner PartnerAccount @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+
+  @@index([partnerId, createdAt])
+  @@index([sourceType, sourceId])
+  @@map("partner_ledger")
+}

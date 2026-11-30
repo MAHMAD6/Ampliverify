@@ -13,6 +13,7 @@ import { detectFileType, DOCUMENT_TYPES, IMAGE_TYPES } from '../storage/file-saf
 import { MarketplaceService, PAYOUT_THRESHOLD_MINOR } from './marketplace.service';
 import { AuthenticatedActor } from '../common/types/actor.type';
 import { assertStepUp } from '../common/utils/step-up';
+import { JobsService } from '../jobs/jobs.service';
 import { allocate, CommissionService } from './commission.service';
 
 /** Admin-configurable marketplace terms (V2 guide §4.3: commission and payout timing need approval before go-live). */
@@ -49,10 +50,40 @@ export class CommerceService implements OnModuleInit {
     private readonly market: MarketplaceService,
     private readonly config: ConfigService,
     private readonly hooks: StripeEventHooks,
+    private readonly jobs: JobsService,
   ) {}
 
   onModuleInit() {
     this.hooks.register((event) => this.handleStripeEvent(event as StripeEvent));
+    // Settlement confirmation for submitted transfers, independent of webhook subscriptions.
+    this.jobs.registerPeriodic('marketplace.payouts.confirm', 10 * 60_000, () => this.confirmSubmittedPayouts());
+  }
+
+  /** Confirms submitted payouts with Stripe: PAID only for an existing, unreversed transfer (AT-039, AT-040). */
+  async confirmSubmittedPayouts() {
+    if (!this.stripe.configured) return;
+    const open = await this.prisma.sellerPayout.findMany({ where: { status: 'PROCESSING', providerTransferId: { not: null } }, take: 100 });
+    for (const p of open) {
+      const t = await this.stripe.request<StripeObject>('GET', `/transfers/${encodeURIComponent(p.providerTransferId!)}`).catch(() => null);
+      if (t) await this.applyTransfer(t);
+    }
+  }
+
+  private async applyTransfer(t: StripeObject) {
+    const payoutId = ((t.metadata ?? {}) as Record<string, string>).payoutId;
+    const p = payoutId ? await this.prisma.sellerPayout.findUnique({ where: { id: payoutId } }) : await this.prisma.sellerPayout.findUnique({ where: { providerTransferId: t.id } });
+    if (!p || p.status === 'CANCELED') return;
+    const reversed = Number(t.amount_reversed ?? 0) >= Number(t.amount ?? 0) && Number(t.amount ?? 0) > 0;
+    if (reversed) {
+      if (p.status === 'FAILED') return;
+      await this.prisma.$transaction([
+        this.prisma.sellerPayout.update({ where: { id: p.id }, data: { status: 'FAILED', failureReason: 'The transfer was reversed by Stripe.', providerTransferId: t.id } }),
+      ]);
+      await this.audit.record({ actorUserId: null, actorRole: 'system', action: 'marketplace.payout.reversed', targetType: 'seller_payout', targetId: p.id, afterState: { transferId: t.id } });
+      return;
+    }
+    const moved = await this.prisma.sellerPayout.updateMany({ where: { id: p.id, status: 'PROCESSING' }, data: { status: 'PAID', providerTransferId: t.id, paidAt: new Date() } });
+    if (moved.count) await this.audit.record({ actorUserId: null, actorRole: 'system', action: 'marketplace.payout.paid', targetType: 'seller_payout', targetId: p.id, afterState: { transferId: t.id } });
   }
 
   private get webUrl() {
@@ -308,6 +339,14 @@ export class CommerceService implements OnModuleInit {
         const order = await this.orderForPayment(obj.payment_intent as string | undefined);
         if (!order) return false;
         await this.applyRefund(order.id, obj.id, Number(obj.amount ?? 0), null);
+        return true;
+      }
+      case 'transfer.created':
+      case 'transfer.updated':
+      case 'transfer.reversed': {
+        const isPayout = !!((obj.metadata ?? {}) as Record<string, string>).payoutId;
+        if (!isPayout) return false;
+        await this.applyTransfer(obj);
         return true;
       }
       case 'charge.dispute.created': {
@@ -590,9 +629,21 @@ export class CommerceService implements OnModuleInit {
     if (b.openPayout) throw new ConflictException({ code: 'PAYOUT_OPEN', message: 'You already have a payout in progress.' });
     const usd = b.balances.find((x) => x.currency === 'USD');
     if (!usd || usd.availableMinor < PAYOUT_THRESHOLD_MINOR) throw new BadRequestException({ code: 'BELOW_THRESHOLD', message: 'Payouts start once your available balance reaches $50.' });
+    // Atomic reservation (AT-037): one lock per seller, then the open-payout check and the
+    // available balance are re-read inside the transaction, so concurrent requests cannot overdraw.
     const p = await this.prisma.$transaction(async (tx) => {
-      const payout = await tx.sellerPayout.create({ data: { sellerId: userId, amountMinor: BigInt(usd.availableMinor), currency: 'USD', idempotencyKey: `payout-${randomBytes(12).toString('hex')}` } });
-      await tx.sellerLedgerEntry.create({ data: { sellerId: userId, type: 'PAYOUT', amountMinor: -BigInt(usd.availableMinor), currency: 'USD', payoutId: payout.id, idempotencyKey: `payout:${payout.id}`, memo: 'Payout requested' } });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seller-payout:${userId}`}))`;
+      const open = await tx.sellerPayout.findFirst({ where: { sellerId: userId, status: { in: ['REQUESTED', 'APPROVED', 'PROCESSING', 'FAILED'] } }, select: { id: true } });
+      if (open) throw new ConflictException({ code: 'PAYOUT_OPEN', message: 'You already have a payout in progress.' });
+      const now = new Date();
+      const [all, held] = await Promise.all([
+        tx.sellerLedgerEntry.aggregate({ where: { sellerId: userId, currency: 'USD' }, _sum: { amountMinor: true } }),
+        tx.sellerLedgerEntry.aggregate({ where: { sellerId: userId, currency: 'USD', availableAt: { gt: now }, type: { in: ['SALE', 'PLATFORM_FEE'] } }, _sum: { amountMinor: true } }),
+      ]);
+      const available = (all._sum.amountMinor ?? 0n) - (held._sum.amountMinor ?? 0n);
+      if (available < BigInt(PAYOUT_THRESHOLD_MINOR)) throw new BadRequestException({ code: 'BELOW_THRESHOLD', message: 'Payouts start once your available balance reaches $50.' });
+      const payout = await tx.sellerPayout.create({ data: { sellerId: userId, amountMinor: available, currency: 'USD', idempotencyKey: `payout-${randomBytes(12).toString('hex')}` } });
+      await tx.sellerLedgerEntry.create({ data: { sellerId: userId, type: 'PAYOUT', amountMinor: -available, currency: 'USD', payoutId: payout.id, idempotencyKey: `payout:${payout.id}`, memo: 'Payout requested' } });
       return payout;
     });
     await this.audit.record({ actorUserId: userId, action: 'marketplace.payout.request', targetType: 'seller_payout', targetId: p.id, afterState: { amountMinor: p.amountMinor.toString() } });
@@ -684,13 +735,17 @@ export class CommerceService implements OnModuleInit {
    * Dual control: one admin approves, a different admin processes. The
    * transfer uses the payout's idempotency key, so retries never pay twice.
    */
-  async adminPayoutAction(userId: string, id: string, action: 'APPROVE' | 'PROCESS' | 'CANCEL', note?: string) {
+  async adminPayoutAction(actor: AuthenticatedActor, id: string, action: 'APPROVE' | 'PROCESS' | 'CANCEL', note?: string) {
+    const userId = actor.userId;
     await this.rbac.assertGlobalPermission(userId, 'marketplace.payouts');
     const p = await this.prisma.sellerPayout.findUnique({ where: { id } });
     if (!p) throw new NotFoundException({ code: 'PAYOUT_NOT_FOUND', message: 'Payout not found.' });
+    // Independent approval (AT-038): nobody acts on their own payout; money movement needs a recent MFA sign-in.
+    if (p.sellerId === userId) throw new ForbiddenException({ code: 'SELF_APPROVAL_NOT_ALLOWED', message: 'You cannot act on your own payout.' });
+    if (action !== 'CANCEL') assertStepUp(actor);
     if (action === 'APPROVE') {
-      if (p.status !== 'REQUESTED') throw new BadRequestException({ code: 'WRONG_STATE', message: 'Only requested payouts can be approved.' });
-      await this.prisma.sellerPayout.update({ where: { id }, data: { status: 'APPROVED', approvedBy: userId, approvedAt: new Date() } });
+      const moved = await this.prisma.sellerPayout.updateMany({ where: { id, status: 'REQUESTED' }, data: { status: 'APPROVED', approvedBy: userId, approvedAt: new Date() } });
+      if (moved.count !== 1) throw new BadRequestException({ code: 'WRONG_STATE', message: 'Only requested payouts can be approved.' });
     } else if (action === 'CANCEL') {
       if (!['REQUESTED', 'APPROVED', 'FAILED'].includes(p.status)) throw new BadRequestException({ code: 'WRONG_STATE', message: 'This payout cannot be canceled.' });
       if (!note?.trim()) throw new BadRequestException({ code: 'REASON_REQUIRED', message: 'Give a reason.' });
@@ -707,7 +762,8 @@ export class CommerceService implements OnModuleInit {
       if (claimed.count !== 1) throw new ConflictException({ code: 'PAYOUT_BUSY', message: 'This payout is already being processed.' });
       try {
         const transfer = await this.stripe.request<StripeObject>('POST', '/transfers', { amount: Number(p.amountMinor), currency: p.currency.toLowerCase(), destination: seller.stripeAccountId, metadata: { payoutId: p.id } }, p.idempotencyKey);
-        await this.prisma.sellerPayout.update({ where: { id }, data: { status: 'PAID', providerTransferId: transfer.id, paidAt: new Date() } });
+        // Submitted, not paid (AT-039): PAID is set only when Stripe confirms the transfer (webhook or confirmation job).
+        await this.prisma.sellerPayout.update({ where: { id }, data: { providerTransferId: transfer.id } });
       } catch (err) {
         const reason = ((err as { response?: { message?: string } }).response?.message ?? String(err)).slice(0, 500);
         // Balance stays reserved while FAILED so a retry (same idempotency key) or cancel resolves it.

@@ -1,0 +1,68 @@
+export type PartnerKind = 'AFFILIATE' | 'REFERRAL';
+export type PartnerStatus = 'APPLIED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+export type PartnerBalance = { currency: string; balanceMinor: string; availableMinor: string; earnedMinor: string };
+export type Partner = {
+  id: string;
+  userId: string;
+  email: string | null;
+  kind: PartnerKind;
+  status: PartnerStatus;
+  displayName: string;
+  website: string | null;
+  country: string;
+  payoutCountrySupported: boolean;
+  code: string;
+  applicationNote: string | null;
+  agreementRef: string | null;
+  agreementVersion: string | null;
+  agreementSignedAt: string | null;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  referrals: number;
+  balances: PartnerBalance[];
+};
+export type ReferralProgram = {
+  id: string;
+  kind: PartnerKind;
+  name: string;
+  rateBps: number;
+  durationMonths: number | null;
+  holdDays: number;
+  payoutThresholdMinor: string | null;
+  currency: string;
+  status: 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'RETIRED';
+  version: number;
+  note: string;
+  requestedBy: string;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+};
+export type PartnerLedgerRow = {
+  id: string;
+  partnerId: string;
+  type: 'EARNING' | 'REVERSAL' | 'PAYOUT' | 'PAYOUT_REVERSAL' | 'ADJUSTMENT';
+  amountMinor: string;
+  currency: string;
+  programId: string | null;
+  sourceType: string | null;
+  sourceId: string | null;
+  availableAt: string;
+  memo: string | null;
+  createdAt: string;
+  reversed: boolean;
+  partner: { displayName: string; kind: PartnerKind };
+};
+export type PartnerReport = {
+  byType: { type: string; currency: string; count: number; amountMinor: string }[];
+  liabilities: { currency: string; amountMinor: string }[];
+  partners: { status: PartnerStatus; kind: PartnerKind; count: number }[];
+  referrals: number;
+};
+
+export const PARTNER_STATUS_TONE = { APPLIED: 'amber', APPROVED: 'green', REJECTED: 'slate', SUSPENDED: 'red' } as const;
+export const PROGRAM_STATUS_TONE = { PENDING_APPROVAL: 'amber', ACTIVE: 'green', REJECTED: 'slate', RETIRED: 'slate' } as const;
+export const KIND_LABEL = { AFFILIATE: 'Marketplace affiliate', REFERRAL: 'Subscription referral' } as const;
+export const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
