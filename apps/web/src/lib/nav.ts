@@ -387,6 +387,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { key: 'usage-google', label: 'Google API Usage', href: '/admin/usage/providers/google' },
       { key: 'credit-costs', label: 'Feature Credit Costs', href: '/admin/settings/billing' },
       { key: 'api-health', label: 'API Health', href: '/admin/usage/health' },
+      { key: 'budgets', label: 'Provider Spending Caps', href: '/admin/ops/budgets' },
       { key: 'valuation-engine', label: 'Valuation Engine Settings', href: '/admin/valuation' },
       { key: 'valuation-calculator', label: 'Valuation Calculator Settings', href: '/admin/valuation/calculator' },
       { key: 'valuation-sources', label: 'Valuation Data Sources', href: '/admin/valuation/sources' },
@@ -401,6 +402,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { key: 'health', label: 'System Health', href: '/admin/health' },
       { key: 'webhooks', label: 'Webhook Diagnostics', href: '/admin/health/webhooks' },
+      { key: 'fraud', label: 'Fraud & Abuse', href: '/admin/ops/fraud' },
+      { key: 'backups', label: 'Backups & Recovery', href: '/admin/ops/backups' },
       { key: 'flags', label: 'Feature Flags', href: '/admin/flags' },
       { key: 'audit', label: 'Audit Logs', href: '/admin/audit-logs' },
       { key: 'modules', label: 'Module Controls', href: '/admin/modules' },

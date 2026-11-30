@@ -1,4 +1,5 @@
-import { HttpException, HttpStatus, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { ProviderBudgetService } from '../ops/provider-budget.service';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -42,6 +43,7 @@ export class OpenAiService {
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly budget?: ProviderBudgetService,
   ) {}
 
   get configured() {
@@ -56,6 +58,7 @@ export class OpenAiService {
   async generateJson<T>(input: { system: string; prompt: string; schema: Record<string, unknown>; name?: string; effort?: Effort; maxTokens?: number }, usage: UsageContext): Promise<T> {
     const key = this.config.get<string>('OPENAI_API_KEY');
     if (!key) throw new ServiceUnavailableException({ code: 'AI_NOT_CONFIGURED', message: 'AI features are not available yet.' });
+    await this.budget?.assertWithin('openai');
     const started = Date.now();
     let res: Response;
     try {

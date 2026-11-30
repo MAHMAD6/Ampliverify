@@ -4698,3 +4698,85 @@ model PromoOffer {
   @@index([status, createdAt(sort: Desc)])
   @@map("promo_offers")
 }
+
+// ── Operations: backups, recovery drills, provider budgets (Super Admin V12 WP6) ──
+
+enum BackupStatus {
+  SUCCEEDED
+  FAILED
+
+  @@map("backup_status")
+}
+
+/// Reported by the backup job (scripts/ops/backup.sh) through an internal endpoint. Append-only.
+model BackupRun {
+  id         String       @id @default(uuid()) @db.Uuid
+  /// e.g. postgres, object-storage
+  kind       String
+  status     BackupStatus
+  startedAt  DateTime     @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime     @map("finished_at") @db.Timestamptz(6)
+  sizeBytes  BigInt?      @map("size_bytes")
+  checksum   String?
+  location   String?
+  error      String?
+  host       String?
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([kind, finishedAt(sort: Desc)])
+  @@map("backup_runs")
+}
+
+enum DrillOutcome {
+  PASSED
+  FAILED
+
+  @@map("drill_outcome")
+}
+
+/// A restore of a backup into a non-production environment, with measured RPO/RTO (AT-064). Append-only.
+model RecoveryDrill {
+  id          String       @id @default(uuid()) @db.Uuid
+  backupRunId String?      @map("backup_run_id") @db.Uuid
+  environment String
+  startedAt   DateTime     @map("started_at") @db.Timestamptz(6)
+  restoredAt  DateTime     @map("restored_at") @db.Timestamptz(6)
+  /// Data age at restore: restoredAt-era snapshot vs. backup time, in minutes.
+  rpoMinutes  Int          @map("rpo_minutes")
+  /// Time from start of recovery to service restored, in minutes.
+  rtoMinutes  Int          @map("rto_minutes")
+  outcome     DrillOutcome
+  checks      String
+  evidenceUrl String?      @map("evidence_url")
+  recordedBy  String       @map("recorded_by") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt(sort: Desc)])
+  @@map("recovery_drills")
+}
+
+enum BudgetMode {
+  BLOCK
+  ALERT
+
+  @@map("budget_mode")
+}
+
+/// Monthly spending cap per external provider (AT-066). Cost caps apply where the
+/// provider reports cost; unit caps (tokens/requests) where it does not.
+model ProviderBudget {
+  id         String     @id @default(uuid()) @db.Uuid
+  provider   String     @unique
+  capMinor   BigInt?    @map("cap_minor")
+  currency   String?    @db.Char(3)
+  capUnits   BigInt?    @map("cap_units")
+  mode       BudgetMode @default(BLOCK)
+  note       String
+  updatedBy  String     @map("updated_by") @db.Uuid
+  updatedAt  DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Month (YYYY-MM) for which the exceeded alert was last recorded.
+  alertedFor String?    @map("alerted_for")
+
+  @@map("provider_budgets")
+}

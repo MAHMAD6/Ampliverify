@@ -1,4 +1,5 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { ProviderBudgetService } from '../ops/provider-budget.service';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import type { Redis } from 'ioredis';
@@ -32,6 +33,7 @@ export class DataForSeoClient {
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly budget?: ProviderBudgetService,
   ) {}
 
   get configured() {
@@ -63,6 +65,7 @@ export class DataForSeoClient {
     if (!this.configured) {
       throw new ServiceUnavailableException({ code: 'KEYWORD_DATA_NOT_CONFIGURED', message: 'Keyword data is not available yet.' });
     }
+    await this.budget?.assertWithin('dataforseo');
     const auth = Buffer.from(`${this.config.get('DATAFORSEO_LOGIN')}:${this.config.get('DATAFORSEO_PASSWORD')}`).toString('base64');
     const started = Date.now();
     let status = 'ok';
@@ -195,6 +198,7 @@ export class DataForSeoClient {
 
   private async call(method: 'GET' | 'POST', path: string, body: unknown, operation: string) {
     if (!this.configured) throw new ServiceUnavailableException({ code: 'DATAFORSEO_NOT_CONFIGURED', message: 'Search data is not available yet.' });
+    await this.budget?.assertWithin('dataforseo');
     const auth = Buffer.from(`${this.config.get('DATAFORSEO_LOGIN')}:${this.config.get('DATAFORSEO_PASSWORD')}`).toString('base64');
     const started = Date.now();
     let status = 'ok';
