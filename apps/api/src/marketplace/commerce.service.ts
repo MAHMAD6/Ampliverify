@@ -11,6 +11,9 @@ import { RbacService } from '../rbac/rbac.service';
 import { ContentStorageService } from '../storage/content-storage.service';
 import { detectFileType, DOCUMENT_TYPES, IMAGE_TYPES } from '../storage/file-safety';
 import { MarketplaceService, PAYOUT_THRESHOLD_MINOR } from './marketplace.service';
+import { AuthenticatedActor } from '../common/types/actor.type';
+import { assertStepUp } from '../common/utils/step-up';
+import { allocate, CommissionService } from './commission.service';
 
 /** Admin-configurable marketplace terms (V2 guide §4.3: commission and payout timing need approval before go-live). */
 export const MARKET_SETTING = 'marketplace.terms';
@@ -41,6 +44,7 @@ export class CommerceService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly stripe: StripeClient,
     private readonly settings: SettingsService,
+    private readonly commission: CommissionService,
     private readonly storage: ContentStorageService,
     private readonly market: MarketplaceService,
     private readonly config: ConfigService,
@@ -69,9 +73,15 @@ export class CommerceService implements OnModuleInit {
     return this.publicTerms();
   }
 
-  async setTerms(userId: string, input: Partial<MarketTerms>) {
+  async setTerms(actor: AuthenticatedActor, input: Partial<MarketTerms>) {
+    const userId = actor.userId;
     await this.rbac.assertGlobalPermission(userId, 'marketplace.payouts');
     const current = await this.terms();
+    // The fallback rate is a commission policy change (Business Rules §8): commission permission and recent MFA.
+    if (input.commissionBps !== undefined && input.commissionBps !== current.commissionBps) {
+      await this.rbac.assertGlobalPermission(userId, 'marketplace.commission');
+      assertStepUp(actor);
+    }
     const next: MarketTerms = {
       commissionBps: input.commissionBps ?? current.commissionBps,
       holdDays: input.holdDays ?? current.holdDays,
@@ -211,10 +221,25 @@ export class CommerceService implements OnModuleInit {
     if (owned) throw new ConflictException({ code: 'ALREADY_PURCHASED', message: 'You already own this item. Find it in My Downloads.' });
     const seller = await this.prisma.sellerProfile.findUnique({ where: { userId: l.sellerId } });
     if (!seller || seller.status === 'SUSPENDED') throw new BadRequestException({ code: 'SELLER_UNAVAILABLE', message: 'This seller cannot accept orders right now.' });
-    const fee = (l.askingPriceMinor * BigInt(terms.commissionBps)) / 10_000n;
+    // Order-time commission snapshot (AT-030, AT-031): later rule changes never touch this order.
     const now = new Date();
+    const rule = await this.commission.resolve({ id: l.id, sellerId: l.sellerId, category: l.category }, now);
+    const { platformMinor: fee } = allocate(l.askingPriceMinor, rule.rateBps);
     const order = await this.prisma.marketplaceOrder.create({
-      data: { buyerId: userId, sellerId: l.sellerId, listingId, amountMinor: l.askingPriceMinor, platformFeeMinor: fee, currency: l.currency, licenseAcceptedAt: now, withdrawalConsentAt: consents.withdrawalWaiver ? now : null },
+      data: {
+        buyerId: userId,
+        sellerId: l.sellerId,
+        listingId,
+        amountMinor: l.askingPriceMinor,
+        platformFeeMinor: fee,
+        currency: l.currency,
+        licenseAcceptedAt: now,
+        withdrawalConsentAt: consents.withdrawalWaiver ? now : null,
+        commissionRuleId: rule.ruleId,
+        commissionSource: rule.source,
+        commissionBps: rule.rateBps,
+        commissionSnapshot: { ...rule, computedAt: now.toISOString(), basis: 'item price excluding tax', rounding: 'platform fee rounded down to the minor unit' },
+      },
     });
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const session = await this.stripe.request<{ id: string; url: string }>(

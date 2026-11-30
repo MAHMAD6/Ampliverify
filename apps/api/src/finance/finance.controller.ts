@@ -54,6 +54,11 @@ export class FinanceController {
     return this.finance.liabilities(a.userId);
   }
 
+  @Get('seller-ledger')
+  sellerLedger(@CurrentActor() a: AuthenticatedActor, @Query('sellerId') sellerId?: string, @Query('type') type?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.finance.sellerLedger(a.userId, { sellerId, type, from, to });
+  }
+
   @Get('exports/:report')
   async export(@CurrentActor() a: AuthenticatedActor, @Param('report') report: string, @Req() req: Request, @Res() res: Response, @Query('from') from?: string, @Query('to') to?: string) {
     const { filename, csv } = await this.finance.exportCsv(a.userId, report, from, to, requestMeta(req));

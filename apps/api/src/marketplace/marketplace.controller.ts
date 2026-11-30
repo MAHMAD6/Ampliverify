@@ -592,6 +592,6 @@ export class MarketplaceAdminController {
 
   @Put('settings')
   setSettings(@CurrentActor() a: AuthenticatedActor, @Body() dto: TermsDto) {
-    return this.commerce.setTerms(a.userId, dto);
+    return this.commerce.setTerms(a, dto);
   }
 }

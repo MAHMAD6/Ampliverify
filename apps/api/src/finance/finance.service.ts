@@ -288,6 +288,23 @@ export class FinanceService {
     return { asOf: now, thresholdMinor: PAYOUT_THRESHOLD_MINOR.toString(), totals: await this.liabilityTotals(), sellers: rows };
   }
 
+  /** Vendor Earnings Ledger: append-only seller entries, newest first (no edits; corrections are new ADJUSTMENT entries). */
+  async sellerLedger(actorId: string, filters: { sellerId?: string; type?: string; from?: string; to?: string }) {
+    await this.read(actorId);
+    const p = parsePeriod(filters.from, filters.to);
+    const types = ['SALE', 'PLATFORM_FEE', 'REFUND', 'PAYOUT', 'PAYOUT_REVERSAL', 'ADJUSTMENT'];
+    const where: Prisma.SellerLedgerEntryWhereInput = { createdAt: { gte: p.from, lt: p.to } };
+    if (filters.sellerId && /^[0-9a-f-]{36}$/i.test(filters.sellerId)) where.sellerId = filters.sellerId;
+    if (filters.type && types.includes(filters.type)) where.type = filters.type as Prisma.SellerLedgerEntryWhereInput['type'];
+    const rows = await this.prisma.sellerLedgerEntry.findMany({ where, orderBy: { createdAt: 'desc' }, take: 500, include: { seller: { select: { email: true, sellerProfile: { select: { displayName: true } } } } } });
+    const totals = await this.prisma.sellerLedgerEntry.groupBy({ by: ['type', 'currency'], where, _sum: { amountMinor: true }, _count: true });
+    return {
+      period: { from: p.from, to: p.to, label: p.label },
+      totals: totals.map((t) => ({ type: t.type, currency: t.currency, count: t._count, amountMinor: (t._sum.amountMinor ?? 0n).toString() })),
+      entries: rows.map((r) => ({ id: r.id, sellerId: r.sellerId, seller: r.seller.sellerProfile?.displayName ?? r.seller.email, type: r.type, currency: r.currency, amountMinor: r.amountMinor.toString(), orderId: r.orderId, payoutId: r.payoutId, memo: r.memo, availableAt: r.availableAt, createdAt: r.createdAt })),
+    };
+  }
+
   // ── Exports ──────────────────────────────────────────────────────────────
 
   private static readonly REPORTS = ['subscription-invoices', 'credit-purchases', 'marketplace-orders', 'seller-ledger', 'vendor-payouts'] as const;
