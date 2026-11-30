@@ -538,9 +538,10 @@ export class CommerceService implements OnModuleInit {
 
   async balance(userId: string) {
     const now = new Date();
+    const disputed = await this.disputedOrders(userId);
     const [byType, pending, profile, openPayout] = await Promise.all([
       this.prisma.sellerLedgerEntry.groupBy({ by: ['type', 'currency'], where: { sellerId: userId }, _sum: { amountMinor: true } }),
-      this.prisma.sellerLedgerEntry.groupBy({ by: ['currency'], where: { sellerId: userId, availableAt: { gt: now }, type: { in: ['SALE', 'PLATFORM_FEE'] } }, _sum: { amountMinor: true } }),
+      this.prisma.sellerLedgerEntry.groupBy({ by: ['currency'], where: this.heldWhere(userId, now, disputed), _sum: { amountMinor: true } }),
       this.prisma.sellerProfile.findUnique({ where: { userId } }),
       this.prisma.sellerPayout.findFirst({ where: { sellerId: userId, status: { in: ['REQUESTED', 'APPROVED', 'PROCESSING'] } } }),
     ]);
@@ -622,6 +623,16 @@ export class CommerceService implements OnModuleInit {
     return { ...this.payoutView(p), entries: p.ledger.map((l) => ({ type: l.type, amountMinor: Number(l.amountMinor), createdAt: l.createdAt })) };
   }
 
+  /** Orders with an open refund, issue or dispute case: their earnings stay on hold (AT-062). */
+  private async disputedOrders(sellerId: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    const rows = await db.marketplaceCase.findMany({ where: { sellerId, orderId: { not: null }, status: { in: ['OPEN', 'UNDER_REVIEW', 'APPROVED'] } }, select: { orderId: true } });
+    return [...new Set(rows.map((r) => r.orderId!))];
+  }
+
+  private heldWhere(sellerId: string, now: Date, disputed: string[]): Prisma.SellerLedgerEntryWhereInput {
+    return { sellerId, type: { in: ['SALE', 'PLATFORM_FEE'] }, OR: [{ availableAt: { gt: now } }, ...(disputed.length ? [{ orderId: { in: disputed } }] : [])] };
+  }
+
   /** Reserve the available USD balance (≥ $50) for a payout; staff approve and process it. */
   async requestPayout(userId: string) {
     const b = await this.balance(userId);
@@ -636,9 +647,10 @@ export class CommerceService implements OnModuleInit {
       const open = await tx.sellerPayout.findFirst({ where: { sellerId: userId, status: { in: ['REQUESTED', 'APPROVED', 'PROCESSING', 'FAILED'] } }, select: { id: true } });
       if (open) throw new ConflictException({ code: 'PAYOUT_OPEN', message: 'You already have a payout in progress.' });
       const now = new Date();
+      const disputed = await this.disputedOrders(userId, tx);
       const [all, held] = await Promise.all([
         tx.sellerLedgerEntry.aggregate({ where: { sellerId: userId, currency: 'USD' }, _sum: { amountMinor: true } }),
-        tx.sellerLedgerEntry.aggregate({ where: { sellerId: userId, currency: 'USD', availableAt: { gt: now }, type: { in: ['SALE', 'PLATFORM_FEE'] } }, _sum: { amountMinor: true } }),
+        tx.sellerLedgerEntry.aggregate({ where: { ...this.heldWhere(userId, now, disputed), currency: 'USD' }, _sum: { amountMinor: true } }),
       ]);
       const available = (all._sum.amountMinor ?? 0n) - (held._sum.amountMinor ?? 0n);
       if (available < BigInt(PAYOUT_THRESHOLD_MINOR)) throw new BadRequestException({ code: 'BELOW_THRESHOLD', message: 'Payouts start once your available balance reaches $50.' });

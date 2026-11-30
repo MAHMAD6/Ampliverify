@@ -1,10 +1,10 @@
 import { Throttle } from '@nestjs/throttler';
-import { Body, Controller, Get, HttpException, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpException, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { PlatformService } from '../platform/platform.service';
 import { TicketStatus } from '@prisma/client';
 import { Request } from 'express';
 import { createHash } from 'crypto';
-import { IsEmail, IsEnum, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsEnum, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { CurrentActor } from '../common/decorators/current-actor.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { AuthenticatedActor } from '../common/types/actor.type';
@@ -29,6 +29,11 @@ class StatusDto {
   @IsEnum(TicketStatus) status: TicketStatus;
 }
 
+class EscalateDto {
+  @IsUUID() orderId: string;
+  @IsString() @MinLength(5) @MaxLength(200) reason: string;
+  @IsString() @MinLength(5) @MaxLength(5000) details: string;
+}
 class StaffReplyDto {
   @IsString() @MinLength(1) @MaxLength(5000) body: string;
   @IsOptional() @IsEnum(TicketStatus) status?: TicketStatus;
@@ -118,6 +123,33 @@ export class SupportController {
     await this.auditLog.record({ actorUserId: a.userId, actorRole: 'admin', action: 'admin.support.reply', targetType: 'support_ticket', targetId: id, requestMeta: requestMeta(req) });
     await this.notifications.notify({ workspaceId: t.workspaceId, userId: t.userId, eventKey: 'support.reply', title: `Reply to your request: ${t.subject}`, body: dto.body.slice(0, 500) });
     return this.ticket(a, id);
+  }
+
+  /**
+   * Escalates a support ticket to a marketplace dispute (AT-062): a case linked
+   * to the order, which holds the seller's earnings for that order until the
+   * case is resolved in Marketplace → Transactions & Disputes.
+   */
+  @Post('admin/support-tickets/:id/escalate')
+  async escalate(@CurrentActor() a: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: EscalateDto, @Req() req: Request) {
+    await this.rbac.assertGlobalPermission(a.userId, 'user.manage');
+    const t = await this.prisma.supportTicket.findUnique({ where: { id } });
+    if (!t) throw new NotFoundException({ code: 'TICKET_NOT_FOUND', message: 'Ticket not found.' });
+    const order = await this.prisma.marketplaceOrder.findUnique({ where: { id: dto.orderId } });
+    if (!order || (order.buyerId !== t.userId && order.sellerId !== t.userId)) throw new BadRequestException({ code: 'ORDER_NOT_LINKED', message: 'That order does not belong to the customer on this ticket.' });
+    if (order.status !== 'PAID' && order.status !== 'PARTIALLY_REFUNDED') throw new BadRequestException({ code: 'ORDER_NOT_PAID', message: 'Only paid orders can be disputed.' });
+    const open = await this.prisma.marketplaceCase.findFirst({ where: { orderId: order.id, status: { in: ['OPEN', 'UNDER_REVIEW', 'APPROVED'] } } });
+    if (open) throw new ConflictException({ code: 'CASE_ALREADY_OPEN', message: 'This order already has an open case.' });
+    const c = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.marketplaceCase.create({ data: { kind: 'DISPUTE', orderId: order.id, buyerId: order.buyerId, sellerId: order.sellerId, reason: dto.reason.trim(), details: `${dto.details.trim()}
+
+Escalated from support ticket ${t.id}.`, status: 'UNDER_REVIEW' } });
+      await tx.supportTicketMessage.create({ data: { ticketId: id, authorUserId: a.userId, isStaff: true, body: `Escalated to marketplace dispute ${created.id}. The seller's earnings for this order are on hold until it is resolved.` } });
+      await tx.supportTicket.update({ where: { id }, data: { status: 'IN_PROGRESS' as TicketStatus } });
+      return created;
+    });
+    await this.auditLog.record({ actorUserId: a.userId, actorRole: 'admin', action: 'admin.support.escalate', targetType: 'support_ticket', targetId: id, afterState: { caseId: c.id, orderId: order.id }, requestMeta: requestMeta(req) });
+    return { caseId: c.id, orderId: order.id, status: c.status };
   }
 
   @Patch('admin/support-tickets/:id')

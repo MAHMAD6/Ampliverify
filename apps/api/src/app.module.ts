@@ -47,6 +47,7 @@ import { StudioModule } from './studio/studio.module';
 import { GovernanceModule } from './governance/governance.module';
 import { FinanceModule } from './finance/finance.module';
 import { PartnersModule } from './partners/partners.module';
+import { CommunicationsModule } from './communications/communications.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { PartnersModule } from './partners/partners.module';
     GovernanceModule,
     FinanceModule,
     PartnersModule,
+    CommunicationsModule,
     PlatformModule,
     RetentionModule,
     ValuationModule,

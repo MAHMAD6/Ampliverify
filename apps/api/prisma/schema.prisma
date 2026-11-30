@@ -4445,3 +4445,205 @@ model ContentMediaRef {
   @@index([ownerKind, ownerId])
   @@map("content_media_refs")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Super Admin V12 WP5: communications (suppression, templates, campaigns,
+// announcements) and live chat
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum SuppressionScope {
+  MARKETING
+  ALL
+
+  @@map("suppression_scope")
+}
+
+/// Addresses that must not receive email: MARKETING (unsubscribed) or ALL (bounces, complaints).
+model EmailSuppression {
+  id        String           @id @default(uuid()) @db.Uuid
+  email     String           @unique @db.Citext
+  scope     SuppressionScope
+  /// UNSUBSCRIBED, BOUNCE, COMPLAINT or MANUAL.
+  reason    String
+  source    String?
+  note      String?
+  createdBy String?          @map("created_by") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("email_suppressions")
+}
+
+enum TemplatePurpose {
+  TRANSACTIONAL
+  MARKETING
+
+  @@map("template_purpose")
+}
+
+enum CommsApprovalStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  RETIRED
+
+  @@map("comms_approval_status")
+}
+
+/// Versioned email templates; a version is usable only after a second administrator approves it.
+model MessageTemplate {
+  id           String              @id @default(uuid()) @db.Uuid
+  key          String
+  version      Int
+  name         String
+  purpose      TemplatePurpose
+  subject      String
+  body         String
+  status       CommsApprovalStatus @default(PENDING_APPROVAL)
+  requestedBy  String              @map("requested_by") @db.Uuid
+  reviewedBy   String?             @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  decisionNote String?             @map("decision_note")
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  campaigns EmailCampaign[]
+
+  @@unique([key, version])
+  @@index([status, createdAt])
+  @@map("message_templates")
+}
+
+enum CampaignStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SENDING
+  SENT
+  CANCELLED
+
+  @@map("campaign_status")
+}
+
+/// Consent-based marketing email: audience proof at request, independent approval, suppression at send time.
+model EmailCampaign {
+  id              String         @id @default(uuid()) @db.Uuid
+  name            String
+  templateId      String         @map("template_id") @db.Uuid
+  /// NEWSLETTER: confirmed newsletter subscribers (the consented marketing list).
+  audience        String
+  audienceCount   Int            @map("audience_count")
+  audienceProof   Json           @map("audience_proof")
+  status          CampaignStatus @default(PENDING_APPROVAL)
+  requestedBy     String         @map("requested_by") @db.Uuid
+  reviewedBy      String?        @map("reviewed_by") @db.Uuid
+  reviewedAt      DateTime?      @map("reviewed_at") @db.Timestamptz(6)
+  decisionNote    String?        @map("decision_note")
+  startedAt       DateTime?      @map("started_at") @db.Timestamptz(6)
+  completedAt     DateTime?      @map("completed_at") @db.Timestamptz(6)
+  sentCount       Int            @default(0) @map("sent_count")
+  suppressedCount Int            @default(0) @map("suppressed_count")
+  failedCount     Int            @default(0) @map("failed_count")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  template   MessageTemplate     @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  recipients CampaignRecipient[]
+
+  @@index([status, createdAt])
+  @@map("email_campaigns")
+}
+
+enum RecipientStatus {
+  PENDING
+  SENT
+  SUPPRESSED
+  FAILED
+
+  @@map("recipient_status")
+}
+
+model CampaignRecipient {
+  id                String          @id @default(uuid()) @db.Uuid
+  campaignId        String          @map("campaign_id") @db.Uuid
+  email             String          @db.Citext
+  status            RecipientStatus @default(PENDING)
+  providerMessageId String?         @map("provider_message_id")
+  error             String?
+  sentAt            DateTime?       @map("sent_at") @db.Timestamptz(6)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  campaign EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@unique([campaignId, email])
+  @@index([campaignId, status])
+  @@map("campaign_recipients")
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("announcement_status")
+}
+
+/// In-app notices (product news, maintenance) shown to signed-in users between startsAt and endsAt.
+model Announcement {
+  id          String             @id @default(uuid()) @db.Uuid
+  title       String
+  body        String
+  /// ALL, CUSTOMERS or SELLERS.
+  audience    String             @default("ALL")
+  /// INFO, WARNING or MAINTENANCE.
+  tone        String             @default("INFO")
+  startsAt    DateTime           @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt      DateTime?          @map("ends_at") @db.Timestamptz(6)
+  status      AnnouncementStatus @default(DRAFT)
+  createdBy   String             @map("created_by") @db.Uuid
+  publishedBy String?            @map("published_by") @db.Uuid
+  publishedAt DateTime?          @map("published_at") @db.Timestamptz(6)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, startsAt])
+  @@map("announcements")
+}
+
+enum ChatStatus {
+  OPEN
+  CLOSED
+
+  @@map("chat_status")
+}
+
+/// Live chat between one customer and support agents; only the customer and support staff may read it.
+model ChatConversation {
+  id         String     @id @default(uuid()) @db.Uuid
+  customerId String     @map("customer_id") @db.Uuid
+  subject    String
+  status     ChatStatus @default(OPEN)
+  assignedTo String?    @map("assigned_to") @db.Uuid
+  lastAt     DateTime   @default(now()) @map("last_at") @db.Timestamptz(6)
+  closedAt   DateTime?  @map("closed_at") @db.Timestamptz(6)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  messages ChatMessage[]
+
+  @@index([customerId, lastAt(sort: Desc)])
+  @@index([status, lastAt(sort: Desc)])
+  @@index([assignedTo, status])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  senderId       String   @map("sender_id") @db.Uuid
+  isStaff        Boolean  @map("is_staff")
+  body           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
+}
