@@ -72,6 +72,22 @@ export class OpsController {
     return this.ops.setBudget(a, dto, requestMeta(req));
   }
 
+  @Get('admin/ops/storage')
+  storage(@CurrentActor() a: AuthenticatedActor) {
+    return this.ops.storageSettings(a.userId);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('admin/ops/storage/test')
+  testStorage(@CurrentActor() a: AuthenticatedActor, @Req() req: Request) {
+    return this.ops.testStorage(a.userId, requestMeta(req));
+  }
+
+  @Get('admin/ops/integrations')
+  integrations(@CurrentActor() a: AuthenticatedActor) {
+    return this.ops.integrations(a.userId);
+  }
+
   @Get('admin/ops/fraud')
   fraud(@CurrentActor() a: AuthenticatedActor) {
     return this.ops.fraudSignals(a.userId);

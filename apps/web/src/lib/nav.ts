@@ -414,6 +414,8 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Settings & Integrations',
     items: [
       { key: 'settings', label: 'General Platform Settings', href: '/admin/settings' },
+      { key: 'storage-settings', label: 'IONOS Object Storage', href: '/admin/settings/storage' },
+      { key: 'integrations', label: 'External Integrations', href: '/admin/settings/integrations' },
       { key: 'settings-notifications', label: 'Notification Settings', href: '/admin/settings/notifications' },
       { key: 'settings-security-policy', label: 'Security Policy', href: '/admin/settings/security' },
       { key: 'settings-appearance', label: 'Appearance', href: '/admin/settings/appearance' },

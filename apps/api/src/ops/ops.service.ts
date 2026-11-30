@@ -9,6 +9,7 @@ import { AuthenticatedActor } from '../common/types/actor.type';
 import { RequestMeta } from '../common/types/request-meta.type';
 import { assertStepUp } from '../common/utils/step-up';
 import { monthStart, ProviderBudgetService } from './provider-budget.service';
+import { ContentStorageService } from '../storage/content-storage.service';
 
 export const OPS_MANAGE = 'ops.manage';
 const READ = 'system.read';
@@ -36,6 +37,7 @@ export class OpsService {
     private readonly audit: AuditService,
     private readonly config: ConfigService,
     private readonly budgets: ProviderBudgetService,
+    private readonly storage: ContentStorageService,
   ) {}
 
   /** Agreed recovery objectives; unset means not yet agreed (open decision). */
@@ -134,6 +136,43 @@ export class OpsService {
     const show = (x: typeof before) => (x ? { capMinor: x.capMinor?.toString() ?? null, currency: x.currency, capUnits: x.capUnits?.toString() ?? null, mode: x.mode } : null);
     await this.audit.record({ actorUserId: actor.userId, actorRole: 'admin', action: 'ops.budget.set', targetType: 'provider_budget', targetId: b.id, beforeState: show(before), afterState: show(b), reason: input.note, requestMeta: meta });
     return { ...b, capMinor: b.capMinor?.toString() ?? null, capUnits: b.capUnits?.toString() ?? null };
+  }
+
+  // ── Settings: storage and integrations ─────────────────────────────────
+
+  async storageSettings(actorId: string) {
+    await this.rbac.assertGlobalPermission(actorId, READ);
+    return this.storage.describe();
+  }
+
+  /** Runs the storage probe (write, read, signed and expired URL, delete) and audits the result. */
+  async testStorage(actorId: string, meta?: RequestMeta) {
+    await this.rbac.assertGlobalPermission(actorId, OPS_MANAGE);
+    const result = await this.storage.probe();
+    await this.audit.record({ actorUserId: actorId, actorRole: 'admin', action: 'ops.storage.test', targetType: 'storage', targetId: null, afterState: { ok: result.ok, driver: result.driver, steps: result.steps.map((s) => `${s.step}:${s.ok ? 'ok' : 'failed'}`) }, requestMeta: meta });
+    return result;
+  }
+
+  /** Which external services are configured. Values are never returned, only presence. */
+  async integrations(actorId: string) {
+    await this.rbac.assertGlobalPermission(actorId, READ);
+    const has = (...keys: string[]) => keys.every((k) => !!this.config.get<string>(k));
+    const any = (...keys: string[]) => keys.some((k) => !!this.config.get<string>(k));
+    const storage = this.storage.describe();
+    return [
+      { key: 'stripe', label: 'Stripe payments', area: 'Billing', configured: has('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'), detail: has('STRIPE_SECRET_KEY') && !has('STRIPE_WEBHOOK_SECRET') ? 'Secret key set; webhook secret missing.' : null },
+      { key: 'stripe-connect', label: 'Stripe Connect payouts', area: 'Marketplace', configured: has('STRIPE_SECRET_KEY', 'STRIPE_CONNECT_WEBHOOK_SECRET'), detail: null },
+      { key: 'ses', label: 'Amazon SES email', area: 'Communications', configured: has('SES_REGION') || this.config.get<string>('EMAIL_LOG_ONLY') === 'true', detail: this.config.get<string>('EMAIL_LOG_ONLY') === 'true' ? 'Log-only mode: email is printed, not sent.' : null },
+      { key: 'storage', label: 'Object storage (IONOS / S3)', area: 'Storage', configured: storage.driver === 's3', detail: storage.driver === 's3' ? `Bucket ${storage.bucket}${storage.endpointHost ? ` at ${storage.endpointHost}` : ''}` : 'Local disk storage.' },
+      { key: 'clamav', label: 'ClamAV malware scanning', area: 'Storage', configured: has('CLAMAV_HOST'), detail: null },
+      { key: 'openai', label: 'OpenAI', area: 'AI', configured: has('OPENAI_API_KEY'), detail: null },
+      { key: 'dataforseo', label: 'DataForSEO', area: 'Search data', configured: has('DATAFORSEO_LOGIN', 'DATAFORSEO_PASSWORD'), detail: null },
+      { key: 'google', label: 'Google sign-in for Search Console / Analytics', area: 'Integrations', configured: any('GOOGLE_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_ID') && any('GOOGLE_CLIENT_SECRET', 'GOOGLE_OAUTH_CLIENT_SECRET'), detail: null },
+      { key: 'pagespeed', label: 'Google PageSpeed', area: 'Integrations', configured: true, detail: any('GOOGLE_PAGESPEED_API_KEY', 'PAGESPEED_API_KEY') ? 'Server API key set.' : 'Keyless (rate-limited).' },
+      { key: 'redis', label: 'Redis (queues, rate limits)', area: 'Infrastructure', configured: has('REDIS_URL'), detail: has('REDIS_URL') ? null : 'PostgreSQL queue and in-process rate limits.' },
+      { key: 'backups', label: 'Backup reporting', area: 'Operations', configured: has('BACKUP_REPORT_SECRET'), detail: null },
+      { key: 'revalidate', label: 'Website cache revalidation', area: 'Content', configured: has('WEB_REVALIDATE_URL', 'REVALIDATE_SECRET'), detail: null },
+    ];
   }
 
   // ── Fraud & abuse signals ───────────────────────────────────────────────

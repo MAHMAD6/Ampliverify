@@ -23,6 +23,8 @@ export class ContentStorageService {
   private readonly s3: S3Client | null = null;
   private readonly bucket: string | null = null;
   private readonly signedSeconds: number;
+  private readonly endpoint: string | null = null;
+  private readonly region: string | null = null;
 
   constructor(config: ConfigService) {
     this.root = resolve(config.get<string>('STORAGE_DIR') ?? 'storage');
@@ -31,6 +33,8 @@ export class ContentStorageService {
       this.bucket = config.get<string>('S3_BUCKET') ?? null;
       if (!this.bucket) throw new Error('S3_BUCKET is required when STORAGE_DRIVER=s3.');
       const endpoint = config.get<string>('S3_ENDPOINT');
+      this.endpoint = endpoint ?? null;
+      this.region = config.get<string>('S3_REGION') ?? 'us-east-1';
       const accessKeyId = config.get<string>('S3_ACCESS_KEY_ID');
       const secretAccessKey = config.get<string>('S3_SECRET_ACCESS_KEY');
       this.s3 = new S3Client({
@@ -113,6 +117,60 @@ export class ContentStorageService {
       return;
     }
     await fs.rm(this.pathFor(key), { force: true });
+  }
+
+  /** Non-secret configuration for the admin settings screen. */
+  describe() {
+    let endpointHost: string | null = null;
+    try {
+      endpointHost = this.endpoint ? new URL(this.endpoint).host : null;
+    } catch {
+      endpointHost = null;
+    }
+    return { driver: this.driver, bucket: this.bucket, endpointHost, region: this.region, signedUrlSeconds: this.signedSeconds };
+  }
+
+  /**
+   * End-to-end check: write, read back, delete a probe object; on S3 also
+   * fetch it through a fresh signed URL (must succeed) and through an
+   * already-expired one (must be refused, AT-065).
+   */
+  async probe() {
+    const key = `_health/probe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.txt`;
+    const body = `probe ${new Date().toISOString()}`;
+    const steps: { step: string; ok: boolean; detail?: string }[] = [];
+    const run = async (step: string, fn: () => Promise<string | void>) => {
+      try {
+        const detail = await fn();
+        steps.push({ step, ok: true, ...(detail ? { detail } : {}) });
+        return true;
+      } catch (e) {
+        steps.push({ step, ok: false, detail: (e as Error).message.slice(0, 300) });
+        return false;
+      }
+    };
+    const started = Date.now();
+    if (await run('write', () => this.writeBuffer(key, Buffer.from(body), 'text/plain'))) {
+      await run('read', async () => {
+        const got = await this.readText(key);
+        if (got !== body) throw new Error('Read-back content did not match.');
+      });
+      if (this.s3) {
+        await run('signed URL', async () => {
+          const signed = await this.signedUrl(key, { expiresInSeconds: 60 });
+          const res = await fetch(signed!.url, { signal: AbortSignal.timeout(10_000) });
+          if (!res.ok || (await res.text()) !== body) throw new Error(`Signed URL returned HTTP ${res.status}.`);
+        });
+        await run('expired URL refused', async () => {
+          const url = await getSignedUrl(this.s3!, new GetObjectCommand({ Bucket: this.bucket!, Key: key }), { expiresIn: 60, signingDate: new Date(Date.now() - 10 * 60_000) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+          if (res.ok) throw new Error('An expired signed URL was still accepted.');
+          return `HTTP ${res.status}`;
+        });
+      }
+      await run('delete', () => this.delete(key));
+    }
+    return { driver: this.driver, ok: steps.every((s) => s.ok), steps, ms: Date.now() - started };
   }
 
   /** Keys are relative, slash-separated and may not escape the storage root. */
