@@ -3,18 +3,24 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Calculator, ChevronDown, CreditCard, FileText, Home, Menu, Settings2, SlidersHorizontal, Store, Users, X } from 'lucide-react';
+import { Bot, ChevronDown, CreditCard, DollarSign, FileText, Handshake, Home, LifeBuoy, Mail, Megaphone, Menu, Settings2, ShieldCheck, SlidersHorizontal, Store, Users, X } from 'lucide-react';
 import { ADMIN_NAV } from '@/lib/nav';
 import { Logo } from '../brand/Logo';
 import s from './admin.module.css';
 
 const ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
   command: Home,
-  'users-group': Users,
-  'content-group': FileText,
-  'billing-group': CreditCard,
-  'valuation-group': Calculator,
+  'revenue-group': DollarSign,
+  'customers-group': Users,
+  'access-group': ShieldCheck,
   'marketplace-group': Store,
+  'partners-group': Handshake,
+  'billing-group': CreditCard,
+  'content-group': FileText,
+  'comms-group': Mail,
+  'support-group': LifeBuoy,
+  'growth-group': Megaphone,
+  'ai-group': Bot,
   'ops-group': Settings2,
   'settings-group': SlidersHorizontal,
 };

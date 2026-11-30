@@ -233,6 +233,14 @@ export class RbacService {
     if (!role) {
       throw new NotFoundException({ code: 'ROLE_NOT_FOUND', message: 'Role not found.' });
     }
+    // Owner-level break-glass (V10): Super Admin is never granted through the
+    // generic assignment endpoint; it needs a second Super Admin's approval.
+    if (role.key === 'SUPER_ADMIN') {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_GRANT_REQUIRES_APPROVAL',
+        message: 'Super Admin access is granted only through Administration → Super Administrator, with a second Super Admin approving.',
+      });
+    }
 
     // Anti-escalation: the grantor must already hold every permission at this scope.
     await this.assertHoldsAll(actorId, role.permissions.map((rp) => rp.permission.key), scope);
@@ -303,6 +311,16 @@ export class RbacService {
     await this.assertHoldsAll(actorId, assignment.role.permissions.map((rp) => rp.permission.key), scope);
 
     return this.prisma.$transaction(async (tx) => {
+      // Never remove the last active Super Admin (no lock-out without a reviewed recovery path).
+      if (assignment.role.key === 'SUPER_ADMIN' && assignment.scopeType === ScopeType.GLOBAL) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('rbac:super_admin'))`;
+        const others = await tx.roleAssignment.count({
+          where: { id: { not: assignment.id }, scopeType: ScopeType.GLOBAL, revokedAt: null, role: { key: 'SUPER_ADMIN' }, user: { status: 'ACTIVE', deletedAt: null } },
+        });
+        if (others === 0) {
+          throw new ForbiddenException({ code: 'LAST_SUPER_ADMIN', message: 'This is the last active Super Admin and cannot be removed.' });
+        }
+      }
       // Conditional update: a concurrent revocation leaves count = 0.
       const result = await tx.roleAssignment.updateMany({
         where: { id: assignment.id, revokedAt: null },

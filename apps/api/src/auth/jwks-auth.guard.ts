@@ -79,6 +79,8 @@ export class JwksAuthGuard implements CanActivate {
       authSubject: user.authSubject,
       email: user.email,
       mfa: payload.twoFactorEnabled === true,
+      sessionId: typeof payload.sid === 'string' ? payload.sid : undefined,
+      authTime: typeof payload.auth_time === 'number' && Number.isFinite(payload.auth_time) ? payload.auth_time : undefined,
     };
     return true;
   }

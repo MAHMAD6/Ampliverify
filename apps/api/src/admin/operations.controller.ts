@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { assertStepUp } from '../common/utils/step-up';
 import { Type } from 'class-transformer';
 import { IncidentStatus, UserStatus } from '@prisma/client';
 import { Request } from 'express';
@@ -211,6 +212,7 @@ export class OperationsController {
 
   @Post('users/:id/status')
   setUserStatus(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UserStatusDto, @Req() req: Request) {
+    if (dto.status !== 'ACTIVE') assertStepUp(actor);
     return this.ops.setUserStatus(actor.userId, id, dto.status, dto.reason, requestMeta(req));
   }
 

@@ -1,0 +1,115 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { RbacService } from '../rbac/rbac.service';
+
+export type ApprovalItem = {
+  source: string;
+  kind: string;
+  id: string;
+  title: string;
+  subject: string | null;
+  requestedBy: string | null;
+  requestedById: string | null;
+  requestedAt: Date;
+  amount: { value: string; unit: string } | null;
+  href: string;
+  /** The viewer created this request; an independent reviewer must decide it. */
+  selfRequested: boolean;
+};
+
+type Source = { key: string; label: string; permission: string; href: string; load: (actorId: string) => Promise<ApprovalItem[]> };
+
+/**
+ * Unified Approval Center (V12 cross-platform, Master guide §5). A read-only
+ * inbox over the authoritative review queues of this application. Decisions
+ * are taken on each domain's own screen and endpoint, which enforce
+ * separation of duties, idempotency and audit; this service never changes
+ * balances, payouts or states itself. Queues the viewer may not read are
+ * reported as not permitted instead of being shown empty.
+ */
+@Injectable()
+export class ApprovalsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rbac: RbacService,
+  ) {}
+
+  private readonly sources: Source[] = [
+    {
+      key: 'credit_adjustments',
+      label: 'Credit adjustments',
+      permission: 'credit.adjust',
+      href: '/admin/credits?tab=pending',
+      load: async (actorId) => {
+        const rows = await this.prisma.creditAdjustment.findMany({ where: { status: 'PENDING_REVIEW' }, orderBy: { createdAt: 'asc' }, take: 200, include: { workspace: { select: { name: true } }, requester: { select: { email: true } } } });
+        return rows.map((a) => ({ source: 'credit_adjustments', kind: a.reversesAdjustmentId ? 'Credit reversal' : 'Credit adjustment', id: a.id, title: `${a.reasonCode} · ${a.workspace.name}`, subject: a.workspace.name, requestedBy: a.requester.email, requestedById: a.requestedBy, requestedAt: a.createdAt, amount: { value: a.amount.toString(), unit: 'credits' }, href: '/admin/credits?tab=pending', selfRequested: a.requestedBy === actorId }));
+      },
+    },
+    {
+      key: 'seller_payouts',
+      label: 'Vendor payouts',
+      permission: 'marketplace.payouts',
+      href: '/admin/marketplace/payouts',
+      load: async (actorId) => {
+        const rows = await this.prisma.sellerPayout.findMany({ where: { status: 'REQUESTED' }, orderBy: { createdAt: 'asc' }, take: 200, include: { seller: { select: { email: true } } } });
+        return rows.map((p) => ({ source: 'seller_payouts', kind: 'Vendor payout', id: p.id, title: `Payout to ${p.seller.email}`, subject: p.seller.email, requestedBy: p.seller.email, requestedById: p.sellerId, requestedAt: p.createdAt, amount: { value: p.amountMinor.toString(), unit: `${p.currency} minor units` }, href: '/admin/marketplace/payouts', selfRequested: p.sellerId === actorId }));
+      },
+    },
+    {
+      key: 'seller_verification',
+      label: 'Seller verification',
+      permission: 'marketplace.manage',
+      href: '/admin/marketplace/verification',
+      load: async (actorId) => {
+        const rows = await this.prisma.sellerVerificationCase.findMany({ where: { status: 'PENDING' }, orderBy: { createdAt: 'asc' }, take: 200, include: { seller: { select: { displayName: true, userId: true, user: { select: { email: true } } } } } });
+        return rows.map((c) => ({ source: 'seller_verification', kind: `Seller ${c.kind.toLowerCase()} check`, id: c.id, title: `${c.seller.displayName} · ${c.kind.toLowerCase()}`, subject: c.seller.user.email, requestedBy: c.seller.user.email, requestedById: c.seller.userId, requestedAt: c.createdAt, amount: null, href: '/admin/marketplace/verification', selfRequested: c.seller.userId === actorId }));
+      },
+    },
+    {
+      key: 'listing_review',
+      label: 'Listing review',
+      permission: 'marketplace.manage',
+      href: '/admin/marketplace/listings',
+      load: async (actorId) => {
+        const rows = await this.prisma.marketplaceListing.findMany({ where: { status: 'PENDING_REVIEW' }, orderBy: { submittedAt: 'asc' }, take: 200, select: { id: true, title: true, sellerId: true, submittedAt: true, createdAt: true, askingPriceMinor: true, currency: true, seller: { select: { email: true } } } });
+        return rows.map((l) => ({ source: 'listing_review', kind: 'Listing review', id: l.id, title: l.title, subject: l.seller.email, requestedBy: l.seller.email, requestedById: l.sellerId, requestedAt: l.submittedAt ?? l.createdAt, amount: { value: l.askingPriceMinor.toString(), unit: `${l.currency} minor units` }, href: '/admin/marketplace/listings', selfRequested: l.sellerId === actorId }));
+      },
+    },
+    {
+      key: 'marketplace_cases',
+      label: 'Refunds & disputes',
+      permission: 'marketplace.manage',
+      href: '/admin/marketplace/transactions',
+      load: async (actorId) => {
+        const rows = await this.prisma.marketplaceCase.findMany({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } }, orderBy: { createdAt: 'asc' }, take: 200, include: { buyer: { select: { email: true } }, order: { select: { currency: true } } } });
+        return rows.map((c) => ({ source: 'marketplace_cases', kind: c.kind === 'REFUND' ? 'Refund request' : c.kind === 'DISPUTE' ? 'Dispute' : 'Reported issue', id: c.id, title: c.reason, subject: c.buyer.email, requestedBy: c.buyer.email, requestedById: c.buyerId, requestedAt: c.createdAt, amount: c.requestedAmountMinor != null ? { value: c.requestedAmountMinor.toString(), unit: `${c.order?.currency ?? ''} minor units`.trim() } : null, href: '/admin/marketplace/transactions', selfRequested: c.buyerId === actorId || c.sellerId === actorId }));
+      },
+    },
+    {
+      key: 'moderation_appeals',
+      label: 'Moderation appeals',
+      permission: 'user.read',
+      href: '/admin/moderation/appeals',
+      load: async (actorId) => {
+        const rows = await this.prisma.moderationAppeal.findMany({ where: { status: 'OPEN' }, orderBy: { createdAt: 'asc' }, take: 200, include: { restriction: { select: { scope: true, action: true, createdById: true } } } });
+        const users = rows.length ? await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId))] } }, select: { id: true, email: true } }) : [];
+        const email = new Map(users.map((u) => [u.id, u.email]));
+        return rows.map((a) => ({ source: 'moderation_appeals', kind: `Appeal of ${a.restriction.scope.toLowerCase()} ${a.restriction.action.toLowerCase()}`, id: a.id, title: a.message.slice(0, 120), subject: email.get(a.userId) ?? null, requestedBy: email.get(a.userId) ?? null, requestedById: a.userId, requestedAt: a.createdAt, amount: null, href: '/admin/moderation/appeals', selfRequested: a.restriction.createdById === actorId || a.userId === actorId }));
+      },
+    },
+  ];
+
+  async inbox(actorId: string) {
+    await this.rbac.assertGlobalPermission(actorId, 'user.read');
+    const asOf = new Date();
+    const queues = await Promise.all(
+      this.sources.map(async (s) => {
+        if (!(await this.rbac.hasPermission(actorId, s.permission))) return { key: s.key, label: s.label, href: s.href, permitted: false, count: null, oldest: null, items: [] as ApprovalItem[] };
+        const items = await s.load(actorId);
+        return { key: s.key, label: s.label, href: s.href, permitted: true, count: items.length, oldest: items.reduce<Date | null>((o, i) => (!o || i.requestedAt < o ? i.requestedAt : o), null), items };
+      }),
+    );
+    const items = queues.flatMap((q) => q.items).sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
+    return { asOf, queues: queues.map(({ items: _items, ...q }) => q), items };
+  }
+}

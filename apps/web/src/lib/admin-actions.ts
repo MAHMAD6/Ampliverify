@@ -41,3 +41,29 @@ export async function getAdminValuation(id: string): Promise<ActionResult<unknow
   const r = await apiGet<unknown>(`/admin/valuation/valuations/${id}`, { auth: true });
   return r.ok ? { ok: true, data: r.data } : { ok: false, message: r.reason === 'forbidden' ? 'You do not have access.' : 'Could not load the valuation.' };
 }
+
+export type ModerationRequest = {
+  scope: 'SYSTEM' | 'MARKETPLACE';
+  action: 'WARN' | 'SUSPEND' | 'BAN';
+  reason: string;
+  severity: string;
+  caseId?: string;
+  evidenceRef?: string;
+  expiresAt?: string;
+  idempotencyKey: string;
+};
+
+/**
+ * Warn, suspend or ban a customer in one scope (V4 guide §8). The API
+ * authorizes, enforces and audits; a SYSTEM suspension or ban then revokes
+ * every sign-in session in the auth database.
+ */
+export async function moderateUser(userId: string, input: ModerationRequest): Promise<ActionResult<{ id: string; sessionsRevoked: number | null }>> {
+  if (!UUID.test(userId)) return { ok: false, message: 'Unknown user.' };
+  const r = await apiAction<{ restriction: { id: string }; revokeSessionsFor: string | null }>('POST', `/admin/users/${userId}/moderation-actions`, input);
+  if (!r.ok) return r;
+  let sessionsRevoked: number | null = null;
+  if (r.data.revokeSessionsFor) sessionsRevoked = await deleteSessions(r.data.revokeSessionsFor);
+  for (const p of ['/admin/moderation', '/admin/users', `/admin/customers/${userId}`]) revalidatePath(p);
+  return { ok: true, data: { id: r.data.restriction.id, sessionsRevoked } };
+}

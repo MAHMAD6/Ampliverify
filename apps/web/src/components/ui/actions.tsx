@@ -1,9 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useEffect, useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { apiAction, uploadAction } from '@/lib/actions';
+import { authClient } from '@/lib/auth-client';
 import { Button, type ButtonVariant } from './index';
 import s from './ui.module.css';
 
@@ -21,13 +22,39 @@ function target(to: RedirectTarget, data: unknown) {
   return to.replace(/\{(\w+)\}/g, (_, key: string) => encodeURIComponent(String(record[key] ?? '')));
 }
 
+/**
+ * High-risk admin actions need a recent sign-in with two-factor
+ * authentication (API code STEP_UP_REQUIRED). Signing in again returns here.
+ */
+export function StepUpButton() {
+  const pathname = usePathname();
+  const [pending, setPending] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      loading={pending}
+      onClick={async () => {
+        setPending(true);
+        await authClient.signOut();
+        window.location.assign(`/login?next=${encodeURIComponent(pathname || '/admin')}`);
+      }}
+    >
+      Sign in again to confirm
+    </Button>
+  );
+}
+
 /** Inline error/success line used under action controls. */
-export function ActionMessage({ error, success }: { error?: string | null; success?: string | null }) {
+export function ActionMessage({ error, success, code }: { error?: string | null; success?: string | null; code?: string | null }) {
   if (!error && !success) return null;
   return (
-    <p role={error ? 'alert' : 'status'} className={error ? s.actionError : s.actionSuccess}>
-      {error ?? success}
-    </p>
+    <>
+      <p role={error ? 'alert' : 'status'} className={error ? s.actionError : s.actionSuccess}>
+        {error ?? success}
+      </p>
+      {error && code === 'STEP_UP_REQUIRED' && <StepUpButton />}
+    </>
   );
 }
 
@@ -69,6 +96,7 @@ export function ActionButton({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   return (
     <span className={s.actionWrap}>
       <Button
@@ -85,6 +113,7 @@ export function ActionButton({
             const result = await apiAction(method, path, body, revalidate);
             if (!result.ok) {
               setError(result.message);
+              setCode(result.code ?? null);
               toast.error(result.message);
               return;
             }
@@ -97,7 +126,7 @@ export function ActionButton({
       >
         {children}
       </Button>
-      <ActionMessage error={error} />
+      <ActionMessage error={error} code={code} />
     </span>
   );
 }
@@ -194,6 +223,7 @@ export function ApiForm({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -211,6 +241,7 @@ export function ApiForm({
       const result = await apiAction(method, path, body, revalidate);
       if (!result.ok) {
         setError(result.message);
+        setCode(result.code ?? null);
         toast.error(result.message);
         return;
       }
@@ -230,7 +261,7 @@ export function ApiForm({
             {submitLabel}
           </Button>
         )}
-        <ActionMessage error={error} />
+        <ActionMessage error={error} code={code} />
       </div>
     </form>
   );
@@ -290,6 +321,7 @@ export function AutoRefresh({ active, seconds = 4 }: { active: boolean; seconds?
 export function RedirectButton({ path, body, children, variant = 'primary', size = 'md', disabled, icon }: { path: string; body?: unknown; children: ReactNode; variant?: ButtonVariant; size?: 'sm' | 'md' | 'lg'; disabled?: boolean; icon?: ReactNode }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   return (
     <span className={s.actionWrap}>
       <Button

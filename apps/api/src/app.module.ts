@@ -44,6 +44,7 @@ import { IntegrationsModule } from './integrations/integrations.module';
 import { CmsModule } from './cms/cms.module';
 import { InsightsModule } from './insights/insights.module';
 import { StudioModule } from './studio/studio.module';
+import { GovernanceModule } from './governance/governance.module';
 
 @Module({
   imports: [
@@ -76,6 +77,7 @@ import { StudioModule } from './studio/studio.module';
     CmsModule,
     InsightsModule,
     StudioModule,
+    GovernanceModule,
     PlatformModule,
     RetentionModule,
     ValuationModule,

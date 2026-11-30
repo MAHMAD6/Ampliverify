@@ -137,6 +137,7 @@ export const APP_NAV_GROUPS: NavGroup[] = [
           { label: 'Notifications', href: '/app/settings/notifications' },
           { label: 'Billing & Plan', href: '/app/settings/billing' },
           { label: 'Data & Privacy', href: '/app/settings/privacy' },
+          { label: 'Account Restrictions', href: '/app/settings/restrictions' },
         ],
       },
     ],
@@ -204,24 +205,79 @@ export function appCrumbs(...trail: { label: string; href?: string }[]) {
 }
 
 /**
- * Super Admin navigation: collapsible groups from the admin redesign (chat
- * images 2026-10-06; docs/INPUTS.md), plus the content types added by the
- * Content Management redesign (#50) and the support inbox.
+ * Super Admin navigation: the 13 locked groups of the V2 Super Admin
+ * (Super Admin V12 package, Master Implementation Guide section 3). Each item
+ * opens a live, API-backed screen; the website value calculator settings sit
+ * under AI & API Administration.
  */
 export type AdminNavGroup = { key: string; label: string; href?: string; items?: { key: string; label: string; href: string }[] };
 
 export const ADMIN_NAV: AdminNavGroup[] = [
-  { key: 'command', label: 'Command Center', href: '/admin' },
   {
-    key: 'users-group',
-    label: 'User Management',
+    key: 'command',
+    label: 'Command Center',
     items: [
-      { key: 'users', label: 'All Users', href: '/admin/users' },
-      { key: 'admins', label: 'Admins', href: '/admin/admins' },
-      { key: 'sub-admins', label: 'Sub-Admins', href: '/admin/sub-admins' },
-      { key: 'admin-detail', label: 'Admin / Sub-Admin Detail', href: '/admin/admins/detail' },
+      { key: 'overview', label: 'Executive Overview', href: '/admin' },
+      { key: 'approvals', label: 'Unified Approval Center', href: '/admin/approvals' },
+      { key: 'alerts', label: 'Alerts & Operations', href: '/admin/health' },
+    ],
+  },
+  {
+    key: 'revenue-group',
+    label: 'Revenue & Financial Management',
+    items: [
+      { key: 'margin', label: 'Operating Costs & Profitability', href: '/admin/billing/margin' },
+    ],
+  },
+  {
+    key: 'customers-group',
+    label: 'Customer & Marketplace Users',
+    items: [
+      { key: 'users', label: 'All Registered Customers', href: '/admin/users' },
+      { key: 'customer-360', label: 'Customer 360° Profile', href: '/admin/customers' },
+      { key: 'subscribers', label: 'Subscribers', href: '/admin/subscriptions' },
+      { key: 'sellers', label: 'Marketplace Sellers', href: '/admin/marketplace/sellers' },
+      { key: 'moderation', label: 'Customer Warnings & Restrictions', href: '/admin/moderation' },
+      { key: 'restricted', label: 'Suspended / Banned Accounts', href: '/admin/moderation/restricted' },
+    ],
+  },
+  {
+    key: 'access-group',
+    label: 'Administration & Access Control',
+    items: [
+      { key: 'admins', label: 'Administrators', href: '/admin/admins' },
+      { key: 'sub-admins', label: 'Sub-Administrators', href: '/admin/sub-admins' },
+      { key: 'super-admin', label: 'Super Administrator', href: '/admin/super-admin' },
+      { key: 'admin-detail', label: 'Administrator Profile', href: '/admin/admins/detail' },
       { key: 'roles', label: 'Roles & Permissions', href: '/admin/roles' },
       { key: 'access', label: 'Access Assignments', href: '/admin/access' },
+      { key: 'activity', label: 'Admin Activity Logs', href: '/admin/activity' },
+      { key: 'security', label: 'Admin Sessions & Devices', href: '/admin/security' },
+      { key: 'settings-security', label: 'Admin Security & MFA', href: '/admin/settings/security' },
+    ],
+  },
+  {
+    key: 'marketplace-group',
+    label: 'Marketplace Management',
+    items: [
+      { key: 'marketplace-overview', label: 'Marketplace Overview', href: '/admin/marketplace' },
+      { key: 'marketplace-verification', label: 'Seller Verification & Connect', href: '/admin/marketplace/verification' },
+      { key: 'marketplace-review', label: 'Listing Review & Moderation', href: '/admin/marketplace/listings' },
+      { key: 'marketplace-transactions', label: 'Transactions & Disputes', href: '/admin/marketplace/transactions' },
+      { key: 'marketplace-payouts', label: 'Commissions & Payouts', href: '/admin/marketplace/payouts' },
+      { key: 'marketplace-settings', label: 'Marketplace Settings', href: '/admin/marketplace/settings' },
+    ],
+  },
+  {
+    key: 'billing-group',
+    label: 'Billing & Credits',
+    items: [
+      { key: 'plans', label: 'Plans & Pricing', href: '/admin/plans' },
+      { key: 'entitlements', label: 'Plan Features & Entitlements', href: '/admin/entitlements' },
+      { key: 'subscriptions', label: 'Subscriptions', href: '/admin/subscriptions' },
+      { key: 'invoices', label: 'Billing & Invoices', href: '/admin/billing' },
+      { key: 'credit-settings', label: 'Credit Settings', href: '/admin/settings/billing' },
+      { key: 'credits', label: 'Credits & Adjustments', href: '/admin/credits' },
     ],
   },
   {
@@ -231,89 +287,63 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { key: 'content', label: 'Content Overview', href: '/admin/content' },
       { key: 'blog', label: 'Blog Posts', href: '/admin/blog' },
       { key: 'resources', label: 'Guides', href: '/admin/resources' },
-      { key: 'help', label: 'Help Articles', href: '/admin/help' },
+      { key: 'help', label: 'Help Center', href: '/admin/help' },
       { key: 'case-studies', label: 'Case Studies', href: '/admin/case-studies' },
       { key: 'videos', label: 'Videos', href: '/admin/videos' },
       { key: 'events', label: 'Webinars & Events', href: '/admin/events' },
+      { key: 'careers', label: 'Careers & Job Openings', href: '/admin/careers' },
+      { key: 'applications', label: 'Job Applications', href: '/admin/careers/applications' },
+      { key: 'public-pages', label: 'Page Settings & SEO', href: '/admin/public-pages' },
+      { key: 'legal', label: 'Legal Pages', href: '/admin/legal' },
       { key: 'categories', label: 'Categories & Tags', href: '/admin/categories' },
       { key: 'authors', label: 'Authors', href: '/admin/authors' },
-      { key: 'media', label: 'Media Library', href: '/admin/media' },
-      { key: 'public-pages', label: 'Public Pages', href: '/admin/public-pages' },
-      { key: 'legal', label: 'Legal Pages', href: '/admin/legal' },
       { key: 'comments', label: 'Comments', href: '/admin/comments' },
       { key: 'newsletter', label: 'Newsletter', href: '/admin/newsletter' },
-      { key: 'careers', label: 'Careers / Job Openings', href: '/admin/careers' },
-      { key: 'applications', label: 'Applications', href: '/admin/careers/applications' },
-    ],
-  },
-  {
-    key: 'valuation-group',
-    label: 'Website Value Calculator',
-    items: [
-      { key: 'valuation-calculator', label: 'Calculator Settings', href: '/admin/valuation/calculator' },
-      { key: 'valuation-engine', label: 'Valuation Engine Settings', href: '/admin/valuation' },
-      { key: 'valuation-sources', label: 'Data Sources', href: '/admin/valuation/sources' },
-      { key: 'valuation-limits', label: 'Usage & Limits', href: '/admin/valuation/limits' },
-      { key: 'valuation-templates', label: 'Report Templates', href: '/admin/valuation/templates' },
-      { key: 'valuation-history', label: 'Calculation History', href: '/admin/valuation/history' },
-    ],
-  },
-  {
-    key: 'marketplace-group',
-    label: 'Marketplace Management',
-    items: [
-      { key: 'marketplace-overview', label: 'Marketplace Overview', href: '/admin/marketplace' },
-      { key: 'marketplace-sellers', label: 'Seller Management', href: '/admin/marketplace/sellers' },
-      { key: 'marketplace-verification', label: 'Seller Verification', href: '/admin/marketplace/verification' },
-      { key: 'marketplace-review', label: 'Listing Review & Moderation', href: '/admin/marketplace/listings' },
-      { key: 'marketplace-transactions', label: 'Transactions & Disputes', href: '/admin/marketplace/transactions' },
-      { key: 'marketplace-payouts', label: 'Commissions & Payouts', href: '/admin/marketplace/payouts' },
-      { key: 'marketplace-settings', label: 'Marketplace Settings', href: '/admin/marketplace/settings' },
+      { key: 'media', label: 'Media Library', href: '/admin/media' },
     ],
   },
   {
     key: 'support-group',
-    label: 'Support',
+    label: 'Support & Disputes',
     items: [
-      { key: 'support', label: 'Support Requests', href: '/admin/support' },
+      { key: 'support', label: 'Support Tickets', href: '/admin/support' },
       { key: 'contact', label: 'Contact Messages', href: '/admin/support/contact' },
+      { key: 'appeals', label: 'Moderation Appeals', href: '/admin/moderation/appeals' },
     ],
   },
   {
-    key: 'billing-group',
-    label: 'Billing & Access',
+    key: 'ai-group',
+    label: 'AI & API Administration',
     items: [
-      { key: 'plans', label: 'Plans & Pricing', href: '/admin/plans' },
-      { key: 'entitlements', label: 'Feature Entitlements', href: '/admin/entitlements' },
-      { key: 'subscriptions', label: 'Subscriptions', href: '/admin/subscriptions' },
-      { key: 'invoices', label: 'Billing & Invoices', href: '/admin/billing' },
-      { key: 'credits', label: 'Credits & Adjustments', href: '/admin/credits' },
-      { key: 'margin', label: 'Revenue & Provider Cost', href: '/admin/billing/margin' },
+      { key: 'usage', label: 'API Usage & Costs', href: '/admin/usage' },
+      { key: 'valuation-engine', label: 'Valuation Engine Settings', href: '/admin/valuation' },
+      { key: 'valuation-calculator', label: 'Valuation Calculator Settings', href: '/admin/valuation/calculator' },
+      { key: 'valuation-sources', label: 'Valuation Data Sources', href: '/admin/valuation/sources' },
+      { key: 'valuation-limits', label: 'Valuation Usage & Limits', href: '/admin/valuation/limits' },
+      { key: 'valuation-templates', label: 'Valuation Report Templates', href: '/admin/valuation/templates' },
+      { key: 'valuation-history', label: 'Valuation History', href: '/admin/valuation/history' },
     ],
   },
   {
     key: 'ops-group',
-    label: 'System Operations',
+    label: 'System Operations & Security',
     items: [
-      { key: 'modules', label: 'Module Controls', href: '/admin/modules' },
-      { key: 'flags', label: 'Feature Flags', href: '/admin/flags' },
-      { key: 'usage', label: 'Usage & Costs', href: '/admin/usage' },
       { key: 'health', label: 'System Health', href: '/admin/health' },
       { key: 'webhooks', label: 'Webhook Diagnostics', href: '/admin/health/webhooks' },
-      { key: 'activity', label: 'Admin Activity', href: '/admin/activity' },
-      { key: 'security', label: 'Security & Access', href: '/admin/security' },
+      { key: 'flags', label: 'Feature Flags', href: '/admin/flags' },
       { key: 'audit', label: 'Audit Logs', href: '/admin/audit-logs' },
+      { key: 'modules', label: 'Module Controls', href: '/admin/modules' },
     ],
   },
   {
     key: 'settings-group',
-    label: 'Settings',
+    label: 'Settings & Integrations',
     items: [
-      { key: 'settings', label: 'General', href: '/admin/settings' },
-      { key: 'settings-billing', label: 'Credits & Billing', href: '/admin/settings/billing' },
-      { key: 'settings-notifications', label: 'Notifications', href: '/admin/settings/notifications' },
-      { key: 'settings-security', label: 'Security', href: '/admin/settings/security' },
+      { key: 'settings', label: 'General Platform Settings', href: '/admin/settings' },
+      { key: 'settings-notifications', label: 'Notification Settings', href: '/admin/settings/notifications' },
+      { key: 'settings-security-policy', label: 'Security Policy', href: '/admin/settings/security' },
       { key: 'settings-appearance', label: 'Appearance', href: '/admin/settings/appearance' },
+      { key: 'policies', label: 'Privacy & Legal Policies', href: '/admin/legal' },
     ],
   },
 ];

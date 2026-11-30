@@ -26,6 +26,7 @@ export const NOTIFICATION_EVENTS = [
   { key: 'marketplace.sale', label: 'New sale', description: 'One of your digital products was purchased.', defaultEmail: true },
   { key: 'marketplace.verification', label: 'Seller verification', description: 'A verification check was approved or needs attention.', defaultEmail: true },
   { key: 'marketplace.case', label: 'Refunds & issues', description: 'An update on a refund request or reported issue.', defaultEmail: true },
+  { key: 'account.restriction', label: 'Account notices', description: 'Warnings, suspensions, restorations and appeal decisions on your account.', defaultEmail: true },
 ] as const;
 
 export type NotifyInput = { workspaceId: string; userId: string; eventKey: string; title: string; body: string };

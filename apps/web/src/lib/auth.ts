@@ -104,8 +104,17 @@ export const authOptions = {
         issuer: process.env.BETTER_AUTH_ISSUER ?? baseURL,
         audience: process.env.BETTER_AUTH_AUDIENCE ?? 'ampliverify-api',
         expirationTime: '15m',
-        // The API reads `twoFactorEnabled` to enforce "Require MFA for admins".
-        definePayload: ({ user }) => ({ id: user.id, email: user.email, name: user.name, twoFactorEnabled: (user as { twoFactorEnabled?: boolean }).twoFactorEnabled === true }),
+        // The API reads `twoFactorEnabled` to enforce "Require MFA for admins";
+        // `sid` and `auth_time` (when this session signed in) drive step-up
+        // checks for high-risk Super Admin actions.
+        definePayload: ({ user, session }) => ({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          twoFactorEnabled: (user as { twoFactorEnabled?: boolean }).twoFactorEnabled === true,
+          sid: session.id,
+          auth_time: Math.floor(new Date(session.createdAt).getTime() / 1000),
+        }),
       },
     }),
     // TOTP authenticator apps with backup codes (Settings → Account → Security).

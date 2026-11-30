@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, CreditCard, Folder, Link2, ShieldCheck, Sparkles, UserRound, Users } from 'lucide-react';
+import { Bell, CreditCard, Folder, Gavel, Link2, ShieldCheck, Sparkles, UserRound, Users } from 'lucide-react';
 import p from './pages.module.css';
 
 const ITEMS = [
@@ -14,6 +14,7 @@ const ITEMS = [
   { href: '/app/settings/notifications', label: 'Notifications', icon: Bell },
   { href: '/app/settings/billing', label: 'Billing & Plan', icon: CreditCard },
   { href: '/app/settings/privacy', label: 'Data & Privacy', icon: ShieldCheck },
+  { href: '/app/settings/restrictions', label: 'Account Restrictions', icon: Gavel },
 ];
 
 export function SettingsNav() {

@@ -3947,3 +3947,115 @@ model ArticleAssetReference {
   @@unique([workspaceId, articleKey, localRef])
   @@map("article_asset_references")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// V2 Super Admin governance (Super Admin V12 package, V4 guide §8): scoped
+// customer restrictions. SYSTEM restrictions block the whole account;
+// MARKETPLACE restrictions block marketplace selling/buying/messaging only.
+// Rows are never deleted (evidence retention); lifting or expiry changes state.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum RestrictionScope {
+  SYSTEM
+  MARKETPLACE
+
+  @@map("restriction_scope")
+}
+
+enum RestrictionAction {
+  WARN
+  SUSPEND
+  BAN
+
+  @@map("restriction_action")
+}
+
+enum RestrictionState {
+  ACTIVE
+  LIFTED
+  EXPIRED
+
+  @@map("restriction_state")
+}
+
+enum AppealStatus {
+  OPEN
+  UPHELD
+  OVERTURNED
+
+  @@map("appeal_status")
+}
+
+model UserRestriction {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @map("user_id") @db.Uuid
+  scope          RestrictionScope
+  action         RestrictionAction
+  state          RestrictionState  @default(ACTIVE)
+  severity       String            @default("MEDIUM")
+  reason         String
+  caseId         String?           @map("case_id")
+  evidenceRef    String?           @map("evidence_ref")
+  expiresAt      DateTime?         @map("expires_at") @db.Timestamptz(6)
+  createdById    String            @map("created_by_id") @db.Uuid
+  idempotencyKey String            @unique @map("idempotency_key")
+  liftedById     String?           @map("lifted_by_id") @db.Uuid
+  liftedAt       DateTime?         @map("lifted_at") @db.Timestamptz(6)
+  liftReason     String?           @map("lift_reason")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  appeals ModerationAppeal[]
+
+  @@index([userId, state])
+  @@index([state, expiresAt])
+  @@map("user_restrictions")
+}
+
+model ModerationAppeal {
+  id            String       @id @default(uuid()) @db.Uuid
+  restrictionId String       @map("restriction_id") @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  message       String
+  status        AppealStatus @default(OPEN)
+  decidedById   String?      @map("decided_by_id") @db.Uuid
+  decisionNote  String?      @map("decision_note")
+  decidedAt     DateTime?    @map("decided_at") @db.Timestamptz(6)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restriction UserRestriction @relation(fields: [restrictionId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([userId])
+  @@map("moderation_appeals")
+}
+
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+
+  @@map("access_request_status")
+}
+
+/// Owner-level Super Admin grants (V10 boundary): a Super Admin proposes,
+/// a different Super Admin approves with recent MFA; the generic role
+/// assignment endpoint refuses SUPER_ADMIN.
+model AdminAccessRequest {
+  id            String              @id @default(uuid()) @db.Uuid
+  userId        String              @map("user_id") @db.Uuid
+  roleKey       String              @map("role_key")
+  reason        String
+  status        AccessRequestStatus @default(PENDING)
+  requestedById String              @map("requested_by_id") @db.Uuid
+  decidedById   String?             @map("decided_by_id") @db.Uuid
+  decisionNote  String?             @map("decision_note")
+  decidedAt     DateTime?           @map("decided_at") @db.Timestamptz(6)
+  assignmentId  String?             @unique @map("assignment_id") @db.Uuid
+  expiresAt     DateTime            @map("expires_at") @db.Timestamptz(6)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("admin_access_requests")
+}

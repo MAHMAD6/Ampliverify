@@ -5,11 +5,21 @@ import { EmptyState, Notice } from '@/components/ui';
 import { getAppContext } from '@/lib/project';
 import { apiGet } from '@/lib/api';
 import { getPlatformInfo } from '@/lib/platform';
+import { AccountRestrictions, type MyRestrictions } from '@/components/app/AccountRestrictions';
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function UserAppLayout({ children }: { children: React.ReactNode }) {
   const [{ me, projects, selectedProject }, platform] = await Promise.all([getAppContext(), getPlatformInfo()]);
+  // A system suspension or ban blocks every product API; show the decision and the appeal form instead.
+  const restrictions = await apiGet<MyRestrictions>('/user/account/restrictions', { auth: true });
+  if (restrictions.ok && restrictions.data.systemRestricted) {
+    return (
+      <AppShell me={me} projects={[]} unread={0}>
+        <AccountRestrictions data={restrictions.data} revalidate="/app" />
+      </AppShell>
+    );
+  }
   const unread = me ? await apiGet<{ count: number }>('/user/notifications/unread-count', { auth: true }) : null;
   // In maintenance mode the API refuses product requests except from platform administrators.
   const operator = platform.maintenance.enabled && me ? (await apiGet<{ permissions: string[] }>('/admin/me', { auth: true })).ok : false;

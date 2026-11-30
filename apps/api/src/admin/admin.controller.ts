@@ -19,6 +19,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { AuditService } from '../audit/audit.service';
 import { CreateRoleDto } from '../rbac/dto/create-role.dto';
 import { CreateRoleAssignmentDto } from '../rbac/dto/create-role-assignment.dto';
+import { assertStepUp } from '../common/utils/step-up';
 
 /** Super Admin foundation. Every route checks a GLOBAL or scope-aware permission. */
 @Controller('admin')
@@ -70,6 +71,8 @@ export class AdminController {
     @Body() dto: CreateRoleAssignmentDto,
     @Req() request: Request,
   ) {
+    // Platform (GLOBAL) privilege grants need recent MFA (V4 guide §4).
+    if (dto.scopeType === 'GLOBAL') assertStepUp(actor);
     return this.rbac.createAssignment(actor.userId, dto, requestMeta(request));
   }
 
@@ -79,6 +82,7 @@ export class AdminController {
     @Param('id', ParseUUIDPipe) id: string,
     @Req() request: Request,
   ) {
+    assertStepUp(actor);
     return this.rbac.revokeAssignment(actor.userId, id, requestMeta(request));
   }
 

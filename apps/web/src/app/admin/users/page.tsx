@@ -47,9 +47,14 @@ export default async function AllUsersPage({ searchParams }: { searchParams: Pro
         </StatusPill>,
         date(u.createdAt),
         lastSeen.has(u.email.toLowerCase()) ? dateTime(lastSeen.get(u.email.toLowerCase())!.toISOString()) : '—',
-        <Link key="a" href={`/admin/users/${u.id}`} style={{ color: 'var(--blue)', fontWeight: 600 }}>
-          View
-        </Link>,
+        <span key="a" style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
+          <Link href={`/admin/users/${u.id}`} style={{ color: 'var(--blue)', fontWeight: 600 }}>
+            View
+          </Link>
+          <Link href={`/admin/customers/${u.id}`} style={{ color: 'var(--blue)', fontWeight: 600 }}>
+            360°
+          </Link>
+        </span>,
       ])}
       empty={{
         icon: <Users size={40} />,
