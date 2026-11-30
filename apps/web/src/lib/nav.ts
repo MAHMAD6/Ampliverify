@@ -381,6 +381,12 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'AI & API Administration',
     items: [
       { key: 'usage', label: 'API Usage & Costs', href: '/admin/usage' },
+      { key: 'usage-features', label: 'Feature Consumption', href: '/admin/usage?tab=module' },
+      { key: 'usage-openai', label: 'OpenAI Service Usage', href: '/admin/usage/providers/openai' },
+      { key: 'usage-dataforseo', label: 'DataForSEO Usage', href: '/admin/usage/providers/dataforseo' },
+      { key: 'usage-google', label: 'Google API Usage', href: '/admin/usage/providers/google' },
+      { key: 'credit-costs', label: 'Feature Credit Costs', href: '/admin/settings/billing' },
+      { key: 'api-health', label: 'API Health', href: '/admin/usage/health' },
       { key: 'valuation-engine', label: 'Valuation Engine Settings', href: '/admin/valuation' },
       { key: 'valuation-calculator', label: 'Valuation Calculator Settings', href: '/admin/valuation/calculator' },
       { key: 'valuation-sources', label: 'Valuation Data Sources', href: '/admin/valuation/sources' },

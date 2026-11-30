@@ -28,6 +28,9 @@ const EDITABLE_SETTINGS: Record<string, (v: unknown) => boolean> = {
 
 export const MODULE_KEYS = ['seo_audit', 'optimization', 'seo_editor', 'content', 'keywords', 'geo', 'reports', 'ai', 'integrations', 'careers', 'blog'];
 
+/** Usage pages group provider names: Google covers Search Console/Analytics and PageSpeed. */
+const PROVIDER_GROUPS: Record<string, string[]> = { openai: ['openai'], dataforseo: ['dataforseo'], google: ['google', 'pagespeed'] };
+
 @Injectable()
 export class OperationsService {
   constructor(
@@ -271,6 +274,78 @@ export class OperationsService {
       topWorkspaces: topWorkspaces.map((w) => ({ workspaceId: w.workspaceId, name: names.find((n) => n.id === w.workspaceId)?.name ?? null, units: Number(w._sum.units ?? 0) })),
       credits: credits.map((c) => ({ reason: c.reason, delta: Number(c._sum.delta ?? 0) })),
     };
+  }
+
+  /**
+   * One provider's usage (V12 AI & API Administration): daily calls and
+   * recorded cost, per-operation totals, outcome counts and latency
+   * percentiles from provider_usage and provider_events. Costs appear only
+   * where the provider reports them; nothing is estimated.
+   */
+  async providerUsage(userId: string, slug: string, days = 30) {
+    await this.rbac.assertGlobalPermission(userId, 'system.read');
+    const providers = PROVIDER_GROUPS[slug];
+    if (!providers) throw new NotFoundException({ code: 'PROVIDER_NOT_FOUND', message: 'Unknown provider.' });
+    const since = new Date(Date.now() - Math.min(Math.max(Math.floor(days) || 30, 1), 365) * 86_400_000);
+    const [operations, outcomes, daily, latency, failures] = await Promise.all([
+      this.prisma.providerUsage.groupBy({ by: ['provider', 'operation', 'currency'], where: { provider: { in: providers }, createdAt: { gte: since } }, _sum: { costMinor: true, inputUnits: true, outputUnits: true }, _count: true }),
+      this.prisma.providerEvent.groupBy({ by: ['provider', 'status'], where: { provider: { in: providers }, createdAt: { gte: since } }, _count: true }),
+      this.prisma.$queryRaw<{ day: Date; calls: bigint; failed: bigint }[]>`
+        SELECT date_trunc('day', created_at) AS day, count(*)::bigint AS calls, count(*) FILTER (WHERE status <> 'ok')::bigint AS failed
+          FROM provider_events WHERE provider = ANY(${providers}) AND created_at >= ${since} GROUP BY 1 ORDER BY 1`,
+      this.prisma.$queryRaw<{ provider: string; p50: number | null; p95: number | null }[]>`
+        SELECT provider, percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
+          FROM provider_events WHERE provider = ANY(${providers}) AND created_at >= ${since} AND latency_ms IS NOT NULL GROUP BY 1`,
+      this.prisma.providerEvent.findMany({ where: { provider: { in: providers }, status: { not: 'ok' } }, orderBy: { createdAt: 'desc' }, take: 25, select: { provider: true, operation: true, status: true, latencyMs: true, createdAt: true } }),
+    ]);
+    return {
+      slug,
+      providers,
+      since,
+      operations: operations.map((r) => ({ provider: r.provider, operation: r.operation, currency: r.currency, costMinor: r._sum.costMinor?.toString() ?? '0', inputUnits: Number(r._sum.inputUnits ?? 0), outputUnits: Number(r._sum.outputUnits ?? 0), calls: r._count })),
+      outcomes: outcomes.map((r) => ({ provider: r.provider, status: r.status, count: r._count })),
+      daily: daily.map((d) => ({ day: d.day, calls: Number(d.calls), failed: Number(d.failed) })),
+      latency: latency.map((l) => ({ provider: l.provider, p50: l.p50 === null ? null : Math.round(Number(l.p50)), p95: l.p95 === null ? null : Math.round(Number(l.p95)) })),
+      recentFailures: failures,
+    };
+  }
+
+  /** API Health: per provider over the last 24 hours, plus whether it is configured. */
+  async apiHealth(userId: string) {
+    await this.rbac.assertGlobalPermission(userId, 'system.read');
+    const since = new Date(Date.now() - 86_400_000);
+    const [counts, latency, lastOk, lastFail] = await Promise.all([
+      this.prisma.providerEvent.groupBy({ by: ['provider', 'status'], where: { createdAt: { gte: since } }, _count: true }),
+      this.prisma.$queryRaw<{ provider: string; p95: number | null }[]>`
+        SELECT provider, percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95 FROM provider_events WHERE created_at >= ${since} AND latency_ms IS NOT NULL GROUP BY 1`,
+      this.prisma.providerEvent.groupBy({ by: ['provider'], where: { status: 'ok' }, _max: { createdAt: true } }),
+      this.prisma.providerEvent.groupBy({ by: ['provider'], where: { status: { not: 'ok' } }, _max: { createdAt: true } }),
+    ]);
+    const env = (k: string) => !!process.env[k];
+    const configured: Record<string, boolean> = {
+      openai: env('OPENAI_API_KEY'),
+      dataforseo: env('DATAFORSEO_LOGIN') && env('DATAFORSEO_PASSWORD'),
+      google: (env('GOOGLE_CLIENT_ID') || env('GOOGLE_OAUTH_CLIENT_ID')) && (env('GOOGLE_CLIENT_SECRET') || env('GOOGLE_OAUTH_CLIENT_SECRET')),
+      pagespeed: true,
+    };
+    const names = [...new Set([...Object.keys(configured), ...counts.map((c) => c.provider)])];
+    return names.map((provider) => {
+      const rows = counts.filter((c) => c.provider === provider);
+      const calls = rows.reduce((n, r) => n + r._count, 0);
+      const failed = rows.filter((r) => r.status !== 'ok').reduce((n, r) => n + r._count, 0);
+      const p95 = latency.find((l) => l.provider === provider)?.p95;
+      return {
+        provider,
+        configured: configured[provider] ?? null,
+        calls24h: calls,
+        failed24h: failed,
+        errorRate: calls ? failed / calls : null,
+        p95Ms: p95 == null ? null : Math.round(Number(p95)),
+        lastOkAt: lastOk.find((r) => r.provider === provider)?._max.createdAt ?? null,
+        lastFailureAt: lastFail.find((r) => r.provider === provider)?._max.createdAt ?? null,
+        failuresByStatus: rows.filter((r) => r.status !== 'ok').map((r) => ({ status: r.status, count: r._count })),
+      };
+    });
   }
 
   /** Webhook diagnostics (V2 guide §1.4 provider health): recent deliveries, status counts and errors. */

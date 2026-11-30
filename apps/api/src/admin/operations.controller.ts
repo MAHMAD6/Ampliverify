@@ -226,6 +226,16 @@ export class OperationsController {
     return this.ops.usageAndCosts(actor.userId, days ? Number(days) : undefined);
   }
 
+  @Get('usage/providers/:provider')
+  providerUsage(@CurrentActor() actor: AuthenticatedActor, @Param('provider') provider: string, @Query('days') days?: string) {
+    return this.ops.providerUsage(actor.userId, provider, days ? Number(days) : undefined);
+  }
+
+  @Get('api-health')
+  apiHealth(@CurrentActor() actor: AuthenticatedActor) {
+    return this.ops.apiHealth(actor.userId);
+  }
+
   @Get('health')
   health(@CurrentActor() actor: AuthenticatedActor) {
     return this.ops.health(actor.userId);
