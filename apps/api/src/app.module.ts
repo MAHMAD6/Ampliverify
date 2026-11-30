@@ -48,6 +48,7 @@ import { GovernanceModule } from './governance/governance.module';
 import { FinanceModule } from './finance/finance.module';
 import { PartnersModule } from './partners/partners.module';
 import { CommunicationsModule } from './communications/communications.module';
+import { GrowthModule } from './growth/growth.module';
 
 @Module({
   imports: [
@@ -84,6 +85,7 @@ import { CommunicationsModule } from './communications/communications.module';
     FinanceModule,
     PartnersModule,
     CommunicationsModule,
+    GrowthModule,
     PlatformModule,
     RetentionModule,
     ValuationModule,

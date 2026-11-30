@@ -366,6 +366,17 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     ],
   },
   {
+    key: 'growth-group',
+    label: 'Marketing & Growth',
+    items: [
+      { key: 'growth', label: 'Marketing Overview', href: '/admin/growth' },
+      { key: 'growth-promos', label: 'Promo Codes & Offers', href: '/admin/growth/promos' },
+      { key: 'growth-referrals', label: 'Referral & Affiliate Programs', href: '/admin/partners/programs' },
+      { key: 'growth-conversion', label: 'Traffic & Conversion Analytics', href: '/admin/growth/conversion' },
+      { key: 'growth-announcements', label: 'Customer Announcements', href: '/admin/comms/announcements' },
+    ],
+  },
+  {
     key: 'ai-group',
     label: 'AI & API Administration',
     items: [

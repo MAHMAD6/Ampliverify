@@ -4647,3 +4647,54 @@ model ChatMessage {
   @@index([conversationId, createdAt])
   @@map("chat_messages")
 }
+
+// ── Marketing & Growth (Super Admin V12) ──────────────────────────────────
+
+enum PromoStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  DEACTIVATED
+
+  @@map("promo_status")
+}
+
+enum PromoDuration {
+  ONCE
+  REPEATING
+  FOREVER
+
+  @@map("promo_duration")
+}
+
+/// A subscription promo code. Created in Stripe (coupon + promotion code)
+/// only after a second administrator approves it; checkout accepts codes.
+model PromoOffer {
+  id                      String        @id @default(uuid()) @db.Uuid
+  code                    String        @unique @db.Citext
+  name                    String
+  /// Exactly one of percentOffBps / amountOffMinor is set.
+  percentOffBps           Int?          @map("percent_off_bps")
+  amountOffMinor          BigInt?       @map("amount_off_minor")
+  currency                String?       @db.Char(3)
+  duration                PromoDuration
+  durationMonths          Int?          @map("duration_months")
+  maxRedemptions          Int?          @map("max_redemptions")
+  expiresAt               DateTime?     @map("expires_at") @db.Timestamptz(6)
+  firstTimeOnly           Boolean       @default(false) @map("first_time_only")
+  status                  PromoStatus   @default(PENDING_APPROVAL)
+  note                    String
+  requestedBy             String        @map("requested_by") @db.Uuid
+  reviewedBy              String?       @map("reviewed_by") @db.Uuid
+  reviewedAt              DateTime?     @map("reviewed_at") @db.Timestamptz(6)
+  decisionNote            String?       @map("decision_note")
+  providerCouponId        String?       @map("provider_coupon_id")
+  providerPromotionCodeId String?       @unique @map("provider_promotion_code_id")
+  timesRedeemed           Int           @default(0) @map("times_redeemed")
+  syncedAt                DateTime?     @map("synced_at") @db.Timestamptz(6)
+  deactivatedAt           DateTime?     @map("deactivated_at") @db.Timestamptz(6)
+  createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@map("promo_offers")
+}

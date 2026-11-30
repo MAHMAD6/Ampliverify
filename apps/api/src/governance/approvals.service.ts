@@ -111,6 +111,17 @@ export class ApprovalsService {
       },
     },
     {
+      key: 'promo_offers',
+      label: 'Promo codes',
+      permission: 'growth.approve',
+      href: '/admin/growth/promos?tab=PENDING_APPROVAL',
+      load: async (actorId) => {
+        const rows = await this.prisma.promoOffer.findMany({ where: { status: 'PENDING_APPROVAL' }, orderBy: { createdAt: 'asc' }, take: 200 });
+        const people = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
+        return rows.map((r) => ({ source: 'promo_offers', kind: 'Promo code', id: r.id, title: `${r.code} · ${r.percentOffBps !== null ? `${(r.percentOffBps / 100).toFixed(2)}% off` : `${r.amountOffMinor} ${r.currency} minor units off`} · ${r.duration.toLowerCase()}`, subject: r.name, requestedBy: people.get(r.requestedBy) ?? r.requestedBy, requestedById: r.requestedBy, requestedAt: r.createdAt, amount: null, href: '/admin/growth/promos?tab=PENDING_APPROVAL', selfRequested: r.requestedBy === actorId }));
+      },
+    },
+    {
       key: 'partner_applications',
       label: 'Partner applications',
       permission: 'partner.manage',
