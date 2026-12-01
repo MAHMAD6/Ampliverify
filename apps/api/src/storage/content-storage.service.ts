@@ -136,7 +136,7 @@ export class ContentStorageService {
    * already-expired one (must be refused, AT-065).
    */
   async probe() {
-    const key = `_health/probe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.txt`;
+    const key = `health-probe/probe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.txt`;
     const body = `probe ${new Date().toISOString()}`;
     const steps: { step: string; ok: boolean; detail?: string }[] = [];
     const run = async (step: string, fn: () => Promise<string | void>) => {

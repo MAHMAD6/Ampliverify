@@ -259,6 +259,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { key: 'admins', label: 'Administrators', href: '/admin/admins' },
       { key: 'sub-admins', label: 'Sub-Administrators', href: '/admin/sub-admins' },
       { key: 'super-admin', label: 'Super Administrator', href: '/admin/super-admin' },
+      { key: 'admin-invitations', label: 'Administrator Invitations', href: '/admin/admins/invitations' },
       { key: 'admin-detail', label: 'Administrator Profile', href: '/admin/admins/detail' },
       { key: 'roles', label: 'Roles & Permissions', href: '/admin/roles' },
       { key: 'access', label: 'Access Assignments', href: '/admin/access' },

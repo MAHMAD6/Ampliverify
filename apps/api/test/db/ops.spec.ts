@@ -69,7 +69,7 @@ describe('Operations', () => {
   it('tests storage end to end and reports integrations without secrets', async () => {
     await h.api().post('/api/v1/admin/ops/storage/test').set(auth(customer)).expect(403);
     const probe = (await h.api().post('/api/v1/admin/ops/storage/test').set(auth(admin)).expect(201)).body.data;
-    expect(probe).toMatchObject({ driver: 'local', ok: true });
+    expect(probe).toMatchObject({ driver: 'local', ok: true, steps: [{ ok: true }, { ok: true }, { ok: true }] });
     expect(probe.steps.map((s: { step: string }) => s.step)).toEqual(['write', 'read', 'delete']);
     const list = (await h.api().get('/api/v1/admin/ops/integrations').set(auth(admin)).expect(200)).body.data;
     expect(list.find((i: { key: string }) => i.key === 'backups')).toMatchObject({ configured: true });

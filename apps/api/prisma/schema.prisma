@@ -4780,3 +4780,39 @@ model ProviderBudget {
 
   @@map("provider_budgets")
 }
+
+// ── Administrator invitations (Super Admin V12) ───────────────────────────
+
+enum AdminInvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+
+  @@map("admin_invitation_status")
+}
+
+/// Invites an email address to a platform (GLOBAL) role. The role is granted
+/// only when a signed-in account with that exact email accepts, and only if
+/// the inviter still holds the authority to grant it. Super Admin is never
+/// granted by invitation.
+model AdminInvitation {
+  id           String                @id @default(uuid()) @db.Uuid
+  email        String                @db.Citext
+  roleId       String                @map("role_id") @db.Uuid
+  tokenHash    String                @unique @map("token_hash")
+  note         String
+  status       AdminInvitationStatus @default(PENDING)
+  invitedBy    String                @map("invited_by") @db.Uuid
+  expiresAt    DateTime              @map("expires_at") @db.Timestamptz(6)
+  acceptedBy   String?               @map("accepted_by") @db.Uuid
+  acceptedAt   DateTime?             @map("accepted_at") @db.Timestamptz(6)
+  assignmentId String?               @map("assignment_id") @db.Uuid
+  revokedBy    String?               @map("revoked_by") @db.Uuid
+  revokedAt    DateTime?             @map("revoked_at") @db.Timestamptz(6)
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([email])
+  @@map("admin_invitations")
+}

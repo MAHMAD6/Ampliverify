@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { RestrictionAction, RestrictionScope } from '@prisma/client';
-import { IsEnum, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsEnum, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { Request } from 'express';
 import { CurrentActor } from '../common/decorators/current-actor.decorator';
 import { AuthenticatedActor } from '../common/types/actor.type';
@@ -9,6 +9,17 @@ import { ModerationService } from './moderation.service';
 import { Customer360Service } from './customer360.service';
 import { ApprovalsService } from './approvals.service';
 import { SuperAdminAccessService } from './super-admin-access.service';
+import { AdminInvitationsService } from './admin-invitations.service';
+import { assertStepUp } from '../common/utils/step-up';
+
+class InvitationDto {
+  @IsEmail() @MaxLength(254) email: string;
+  @IsUUID() roleId: string;
+  @IsString() @MinLength(5) @MaxLength(1000) note: string;
+}
+class InvitationTokenDto {
+  @IsString() @MinLength(20) @MaxLength(100) token: string;
+}
 
 class ModerationActionDto {
   @IsEnum(RestrictionScope) scope: RestrictionScope;
@@ -53,6 +64,7 @@ export class GovernanceAdminController {
     private readonly c360: Customer360Service,
     private readonly approvals: ApprovalsService,
     private readonly superAdmins: SuperAdminAccessService,
+    private readonly invitations: AdminInvitationsService,
   ) {}
 
   @Get('moderation/restrictions')
@@ -102,6 +114,24 @@ export class GovernanceAdminController {
     return this.superAdmins.request(actor, dto.userId, dto.reason, requestMeta(req));
   }
 
+  @Get('invitations')
+  listInvitations(@CurrentActor() actor: AuthenticatedActor) {
+    return this.invitations.list(actor.userId);
+  }
+
+  @Post('invitations')
+  invite(@CurrentActor() actor: AuthenticatedActor, @Body() dto: InvitationDto, @Req() req: Request) {
+    // Platform privilege grants need recent MFA (V4 guide section 4).
+    assertStepUp(actor);
+    return this.invitations.invite(actor.userId, dto, requestMeta(req));
+  }
+
+  @Post('invitations/:id/revoke')
+  @HttpCode(200)
+  revokeInvitation(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
+    return this.invitations.revoke(actor.userId, id, requestMeta(req));
+  }
+
   @Post('super-admins/requests/:id/decision')
   @HttpCode(200)
   decideSuperAdmin(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SuperAdminDecisionDto, @Req() req: Request) {
@@ -122,5 +152,23 @@ export class AccountRestrictionsController {
   @Post('appeals')
   appeal(@CurrentActor() actor: AuthenticatedActor, @Body() dto: AppealDto, @Req() req: Request) {
     return this.moderation.appeal(actor.userId, dto.restrictionId, dto.message, requestMeta(req));
+  }
+}
+
+/** The signed-in invitee previews and accepts an administrator invitation. */
+@Controller('user/admin-invitations')
+export class AdminInvitationAcceptController {
+  constructor(private readonly invitations: AdminInvitationsService) {}
+
+  @Post('preview')
+  @HttpCode(200)
+  preview(@CurrentActor() actor: AuthenticatedActor, @Body() dto: InvitationTokenDto) {
+    return this.invitations.preview(actor.userId, dto.token);
+  }
+
+  @Post('accept')
+  @HttpCode(200)
+  accept(@CurrentActor() actor: AuthenticatedActor, @Body() dto: InvitationTokenDto, @Req() req: Request) {
+    return this.invitations.accept(actor.userId, dto.token, requestMeta(req));
   }
 }
