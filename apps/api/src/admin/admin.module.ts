@@ -7,10 +7,12 @@ import { OperationsService } from './operations.service';
 import { CommerceAdminController } from './commerce-admin.controller';
 import { CommerceAdminService } from './commerce-admin.service';
 import { CreditBatchService } from './credit-batch.service';
+import { CustomerInsightsController } from './customer-insights.controller';
+import { CustomerInsightsService } from './customer-insights.service';
 
 @Module({
   imports: [UsersModule, BillingModule],
-  controllers: [AdminController, OperationsController, CommerceAdminController],
-  providers: [OperationsService, CommerceAdminService, CreditBatchService],
+  controllers: [AdminController, OperationsController, CommerceAdminController, CustomerInsightsController],
+  providers: [OperationsService, CommerceAdminService, CreditBatchService, CustomerInsightsService],
 })
 export class AdminModule {}

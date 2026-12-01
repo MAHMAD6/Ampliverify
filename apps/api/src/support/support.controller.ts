@@ -86,10 +86,11 @@ export class SupportController {
   }
 
   @Get('admin/support-tickets')
-  async tickets(@CurrentActor() a: AuthenticatedActor, @Query('status') status?: TicketStatus) {
+  async tickets(@CurrentActor() a: AuthenticatedActor, @Query('status') status?: TicketStatus, @Query('category') category?: string) {
     await this.rbac.assertGlobalPermission(a.userId, 'user.read');
+    const cat = typeof category === 'string' && /^[A-Z_]{2,30}$/.test(category) ? category : undefined;
     return this.prisma.supportTicket.findMany({
-      where: status ? { status } : {},
+      where: { ...(status ? { status } : {}), ...(cat ? { category: cat } : {}) },
       orderBy: { updatedAt: 'desc' },
       take: 500,
       include: { user: { select: { id: true, email: true, displayName: true } }, workspace: { select: { id: true, name: true } }, _count: { select: { messages: true } } },

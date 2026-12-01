@@ -219,6 +219,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Command Center',
     items: [
       { key: 'overview', label: 'Executive Overview', href: '/admin' },
+      { key: 'business-performance', label: 'Business Performance', href: '/admin/performance' },
       { key: 'approvals', label: 'Unified Approval Center', href: '/admin/approvals' },
       { key: 'alerts', label: 'Alerts & Operations', href: '/admin/health' },
     ],
@@ -248,8 +249,10 @@ export const ADMIN_NAV: AdminNavGroup[] = [
       { key: 'customer-360', label: 'Customer 360° Profile', href: '/admin/customers' },
       { key: 'subscribers', label: 'Subscribers', href: '/admin/subscriptions' },
       { key: 'sellers', label: 'Marketplace Sellers', href: '/admin/marketplace/sellers' },
+      { key: 'buyers', label: 'Marketplace Buyers', href: '/admin/customers/buyers' },
       { key: 'moderation', label: 'Customer Warnings & Restrictions', href: '/admin/moderation' },
       { key: 'restricted', label: 'Suspended / Banned Accounts', href: '/admin/moderation/restricted' },
+      { key: 'data-requests', label: 'Customer Activity & Data Requests', href: '/admin/customers/data-requests' },
     ],
   },
   {
@@ -362,6 +365,9 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Support & Disputes',
     items: [
       { key: 'support', label: 'Support Tickets', href: '/admin/support' },
+      { key: 'complaints', label: 'Customer Complaints', href: '/admin/support/complaints' },
+      { key: 'billing-disputes', label: 'Billing Disputes', href: '/admin/support/disputes' },
+      { key: 'marketplace-disputes', label: 'Marketplace Disputes', href: '/admin/support/disputes/marketplace' },
       { key: 'contact', label: 'Contact Messages', href: '/admin/support/contact' },
       { key: 'appeals', label: 'Moderation Appeals', href: '/admin/moderation/appeals' },
     ],

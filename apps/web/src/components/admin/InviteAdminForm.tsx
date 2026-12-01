@@ -24,7 +24,7 @@ export function InviteAdminForm({ roles }: { roles: { id: string; name: string }
         start(async () => {
           setError(null);
           setCreated(null);
-          const r = await apiAction<Created>('POST', '/admin/invitations', { email: String(f.get('email') ?? ''), roleId: String(f.get('roleId') ?? ''), note: String(f.get('note') ?? '') }, ['/admin/admins/invitations']);
+          const r = await apiAction<Created>('POST', '/admin/admin-invitations', { email: String(f.get('email') ?? ''), roleId: String(f.get('roleId') ?? ''), note: String(f.get('note') ?? '') }, ['/admin/admins/invitations']);
           if (r.ok) {
             setCreated(r.data);
             form.reset();

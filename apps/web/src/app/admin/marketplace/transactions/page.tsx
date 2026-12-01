@@ -38,7 +38,7 @@ export default async function AdminTransactions({ searchParams }: { searchParams
                   <div key={c.id} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                       <b>
-                        {c.kind === 'REFUND' ? 'Refund request' : 'Issue'} · {c.reason}
+                        {c.kind === 'REFUND' ? 'Refund request' : c.kind === 'DISPUTE' ? 'Card dispute' : 'Issue'} · {c.reason}
                       </b>
                       <StatusBadge map={CASE_STATUS} value={c.status} />
                     </div>

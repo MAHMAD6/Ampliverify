@@ -576,8 +576,8 @@ export class MarketplaceAdminController {
   }
 
   @Get('cases')
-  cases(@CurrentActor() a: AuthenticatedActor, @Query('status') status?: string) {
-    return this.commerce.adminCases(a.userId, status && /^[A-Z_]{3,20}$/.test(status) ? status : undefined);
+  cases(@CurrentActor() a: AuthenticatedActor, @Query('status') status?: string, @Query('kind') kind?: string) {
+    return this.commerce.adminCases(a.userId, status && /^[A-Z_]{3,20}$/.test(status) ? status : undefined, kind === 'REFUND' || kind === 'ISSUE' || kind === 'DISPUTE' ? kind : undefined);
   }
 
   @Post('cases/:id/resolve')

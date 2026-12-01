@@ -788,9 +788,9 @@ export class CommerceService implements OnModuleInit {
     return this.payoutView(await this.prisma.sellerPayout.findUniqueOrThrow({ where: { id } }));
   }
 
-  async adminCases(userId: string, status?: string) {
+  async adminCases(userId: string, status?: string, kind?: 'REFUND' | 'ISSUE' | 'DISPUTE') {
     await this.rbac.assertGlobalPermission(userId, 'marketplace.manage');
-    const rows = await this.prisma.marketplaceCase.findMany({ where: status ? { status: status as never } : {}, orderBy: { createdAt: 'desc' }, take: 200, include: { buyer: { select: { email: true, displayName: true } }, order: { select: { id: true, amountMinor: true, refundedMinor: true, currency: true, status: true, paidAt: true, listing: { select: { title: true } } } } } });
+    const rows = await this.prisma.marketplaceCase.findMany({ where: { ...(status ? { status: status as never } : {}), ...(kind ? { kind } : {}) }, orderBy: { createdAt: 'desc' }, take: 200, include: { buyer: { select: { email: true, displayName: true } }, order: { select: { id: true, amountMinor: true, refundedMinor: true, currency: true, status: true, paidAt: true, listing: { select: { title: true } } } } } });
     return rows.map((c) => ({ ...this.caseView(c), buyer: c.buyer, order: c.order ? { id: c.order.id, title: c.order.listing.title, amountMinor: Number(c.order.amountMinor), refundedMinor: Number(c.order.refundedMinor), currency: c.order.currency, status: c.order.status, paidAt: c.order.paidAt } : null }));
   }
 

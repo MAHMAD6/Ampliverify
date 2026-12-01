@@ -114,19 +114,19 @@ export class GovernanceAdminController {
     return this.superAdmins.request(actor, dto.userId, dto.reason, requestMeta(req));
   }
 
-  @Get('invitations')
+  @Get('admin-invitations')
   listInvitations(@CurrentActor() actor: AuthenticatedActor) {
     return this.invitations.list(actor.userId);
   }
 
-  @Post('invitations')
+  @Post('admin-invitations')
   invite(@CurrentActor() actor: AuthenticatedActor, @Body() dto: InvitationDto, @Req() req: Request) {
     // Platform privilege grants need recent MFA (V4 guide section 4).
     assertStepUp(actor);
     return this.invitations.invite(actor.userId, dto, requestMeta(req));
   }
 
-  @Post('invitations/:id/revoke')
+  @Post('admin-invitations/:id/revoke')
   @HttpCode(200)
   revokeInvitation(@CurrentActor() actor: AuthenticatedActor, @Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
     return this.invitations.revoke(actor.userId, id, requestMeta(req));

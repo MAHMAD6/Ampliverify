@@ -28,7 +28,7 @@ const day = (s: string | null) => (s ? new Date(s).toISOString().slice(0, 10) : 
  * accepts; Super Admin access is never granted this way.
  */
 export default async function AdminInvitationsPage() {
-  const [rows, roles] = await Promise.all([adminGet<Invitation[]>('/admin/invitations'), loadRoles()]);
+  const [rows, roles] = await Promise.all([adminGet<Invitation[]>('/admin/admin-invitations'), loadRoles()]);
   const invitable = (roles ?? []).filter((r) => r.key !== 'SUPER_ADMIN' && r.key !== 'USER');
   return (
     <>
@@ -57,7 +57,7 @@ export default async function AdminInvitationsPage() {
                 r.status === 'ACCEPTED' ? day(r.acceptedAt) : day(r.expiresAt),
                 <small key="n">{r.note}</small>,
                 r.status === 'PENDING' ? (
-                  <ActionButton key="a" path={`/admin/invitations/${r.id}/revoke`} confirm="Revoke this invitation? The link will stop working." revalidate={['/admin/admins/invitations']}>
+                  <ActionButton key="a" path={`/admin/admin-invitations/${r.id}/revoke`} confirm="Revoke this invitation? The link will stop working." revalidate={['/admin/admins/invitations']}>
                     Revoke
                   </ActionButton>
                 ) : (

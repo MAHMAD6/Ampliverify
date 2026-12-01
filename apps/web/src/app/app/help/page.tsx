@@ -58,6 +58,7 @@ export default async function HelpSupportPage({ searchParams }: { searchParams: 
                   <option value="BILLING">Billing & credits</option>
                   <option value="ACCOUNT">Account & access</option>
                   <option value="FEATURE_REQUEST">Feature request</option>
+                  <option value="COMPLAINT">Complaint</option>
                 </Select>
               </Field>
               <Field label="Priority" htmlFor="s-priority">

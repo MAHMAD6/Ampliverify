@@ -93,7 +93,7 @@ class ProfileDto {
 class TicketDto {
   @IsUUID() workspaceId: string;
   @IsString() @MinLength(3) @MaxLength(200) subject: string;
-  @IsIn(['GENERAL', 'BILLING', 'TECHNICAL', 'ACCOUNT', 'FEATURE_REQUEST', 'BUG']) category: string;
+  @IsIn(['GENERAL', 'BILLING', 'TECHNICAL', 'ACCOUNT', 'FEATURE_REQUEST', 'BUG', 'COMPLAINT']) category: string;
   @IsOptional() @IsIn(['LOW', 'NORMAL', 'HIGH', 'URGENT']) priority?: string;
   @IsString() @MinLength(10) @MaxLength(5000) message: string;
 }
