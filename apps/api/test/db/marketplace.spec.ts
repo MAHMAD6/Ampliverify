@@ -53,7 +53,7 @@ describe('Marketplace (V2)', () => {
   let listingId = '';
   let inquiryId = '';
 
-  it('needs a seller profile and identity check before a draft can be submitted and published', async () => {
+  it('needs a seller profile and identity check before a draft can be submitted and published (AT-024, AT-025)', async () => {
     await h.api().post('/api/v1/user/marketplace/listings').set(seller).send({ ...listing, workspaceId: buyerWs }).expect((r) => expect([403, 404]).toContain(r.status));
     await h.api().post('/api/v1/user/marketplace/listings').set(seller).send({ ...listing, workspaceId: sellerWs, askingPriceMinor: 0 }).expect(400);
 

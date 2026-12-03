@@ -68,7 +68,7 @@ describe('database-enforced integrity', () => {
   });
 
   describe('credit ledger', () => {
-    it('is append-only, idempotent and keeps the wallet cache reconciled', async () => {
+    it('is append-only, idempotent and keeps the wallet cache reconciled (AT-017)', async () => {
       const { workspace } = await tenant();
       const wallet = await prisma.creditWallet.findUniqueOrThrow({ where: { workspaceId: workspace.id } });
       const key = uniq('grant');
@@ -100,7 +100,7 @@ describe('database-enforced integrity', () => {
       expect(refreshed.balanceCache.equals(sum)).toBe(true);
     });
 
-    it('credit adjustments cannot be self-approved', async () => {
+    it('credit adjustments cannot be self-approved (AT-023)', async () => {
       const { owner, workspace } = await tenant();
       await expect(
         prisma.creditAdjustment.create({

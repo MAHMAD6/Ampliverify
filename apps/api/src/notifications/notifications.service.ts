@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { NotificationChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobsService } from '../jobs/jobs.service';
-import { EmailService } from './email.service';
+import { EmailService, SuppressedRecipientError } from './email.service';
 
 /** Notification events users can configure (Settings → Notifications). */
 export const NOTIFICATION_EVENTS = [
@@ -85,11 +85,18 @@ export class NotificationsService implements OnModuleInit {
       return;
     }
     const { notification } = delivery;
-    const result = await this.email.send({
-      to: notification.user.email,
-      subject: notification.title,
-      text: `${notification.body}\n\n— AmpliVerify`,
-    });
+    let result: { id: string | null };
+    try {
+      result = await this.email.send({
+        to: notification.user.email,
+        subject: notification.title,
+        text: `${notification.body}\n\n— AmpliVerify`,
+      });
+    } catch (e) {
+      if (!(e instanceof SuppressedRecipientError)) throw e;
+      await this.prisma.notificationDelivery.update({ where: { id: deliveryId }, data: { status: 'FAILED', attemptedAt: new Date() } });
+      return;
+    }
     await this.prisma.notificationDelivery.update({
       where: { id: deliveryId },
       data: { status: 'SENT', providerMessageId: result.id, attemptedAt: new Date() },

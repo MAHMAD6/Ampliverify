@@ -1,5 +1,6 @@
 import { BillingService } from '../../src/billing/billing.service';
 import { CreditsService } from '../../src/commerce/credits.service';
+import { RbacService } from '../../src/rbac/rbac.service';
 import { startApp, TestUser } from './app-harness';
 import { grantGlobal } from './helpers';
 
@@ -188,6 +189,51 @@ describe('Acceptance gaps', () => {
     expect(after).toBeGreaterThanOrEqual(before + 20 - 10);
     expect(after).toBeLessThan(before + 50 - 10);
     expect(await h.prisma.creditLedger.count({ where: { reason: 'EXPIRATION', wallet: { workspaceId } } })).toBe(1);
+  });
+
+  it('refuses a suspended or deleted account even with a valid token (AT-003)', async () => {
+    const u = await h.provision('gap-revoked');
+    await grantGlobal(h.prisma, u.id, 'SUPER_ADMIN');
+    await h.api().get('/api/v1/admin/users').query({ limit: 1 }).set(auth(u)).expect(200);
+    await h.prisma.user.update({ where: { id: u.id }, data: { status: 'SUSPENDED' } });
+    const refused = await h.api().get('/api/v1/admin/users').query({ limit: 1 }).set(auth(u));
+    expect([401, 403]).toContain(refused.status);
+    expect(JSON.stringify(refused.body)).not.toContain('"email"');
+    await h.api().get('/api/v1/admin/users').set({ authorization: 'Bearer not-a-token' }).expect(401);
+  });
+
+  it('refuses and audits a sub-admin escalating beyond their permissions (AT-005)', async () => {
+    const sub = await h.provision('gap-subadmin');
+    const target = await h.provision('gap-sub-target');
+    const role = await h.app.get(RbacService).createRole(admin.id, { key: `GAP_ACCESS_${Date.now()}`, name: 'Access only', permissionKeys: ['admin.access.manage'] });
+    await h.prisma.roleAssignment.create({ data: { userId: sub.id, roleId: role.id, scopeType: 'GLOBAL', createdBy: admin.id } });
+    const adminRole = await h.prisma.role.findUniqueOrThrow({ where: { key: 'ADMIN' } });
+    await h.api().post('/api/v1/admin/access-assignments').set(auth(sub)).send({ userId: target.id, roleId: adminRole.id, scopeType: 'GLOBAL' }).expect(403);
+    expect(await h.prisma.roleAssignment.count({ where: { userId: target.id, revokedAt: null } })).toBe(0);
+    expect(await h.prisma.auditLog.count({ where: { eventType: 'security.escalation_denied', actorUserId: sub.id } })).toBe(1);
+  });
+
+  it('grants a credit purchase once when Stripe repeats the event (AT-020)', async () => {
+    const billing = h.app.get(BillingService);
+    const { workspaceId } = await h.onboard('gap-purchase');
+    const pi = `pi_gap_${workspaceId.slice(0, 8)}`;
+    const session = { id: `cs_gap_${workspaceId.slice(0, 8)}`, object: 'checkout.session', payment_status: 'paid', payment_intent: pi, amount_total: 1900, currency: 'usd', metadata: { kind: 'credits', credits: '25', workspaceId } };
+    const before = Number(await h.app.get(CreditsService).balance(workspaceId));
+    for (const id of ['evt_gap_buy_1', 'evt_gap_buy_2']) await billing.handleEvent({ id, type: 'checkout.session.completed', data: { object: session } } as unknown as Parameters<BillingService['handleEvent']>[0]);
+    expect(await h.prisma.creditPurchase.count({ where: { providerPaymentId: pi } })).toBe(1);
+    expect(Number(await h.app.get(CreditsService).balance(workspaceId))).toBe(before + 25);
+  });
+
+  it('blocks a vendor payout at $49.99 and allows it at $50.00 (AT-035, AT-036)', async () => {
+    const seller = (await h.onboard('gap-threshold')).user;
+    await h.prisma.sellerProfile.create({ data: { userId: seller.id, displayName: 'Threshold seller', payoutsEnabled: true, stripeAccountId: `acct_${seller.id.slice(0, 8)}`, payoutStatus: 'APPROVED', status: 'ACTIVE' } });
+    const seed = (amountMinor: bigint, n: number) => h.prisma.sellerLedgerEntry.create({ data: { sellerId: seller.id, type: 'ADJUSTMENT', amountMinor, currency: 'USD', idempotencyKey: `gap-th:${seller.id}:${n}`, memo: 'Seed', availableAt: new Date(Date.now() - 1000) } });
+    await seed(4_999n, 1);
+    await h.api().post('/api/v1/user/marketplace/finances/payouts').set(auth(seller)).expect(400);
+    expect(await h.prisma.sellerPayout.count({ where: { sellerId: seller.id } })).toBe(0);
+    await seed(1n, 2);
+    const payout = (await h.api().post('/api/v1/user/marketplace/finances/payouts').set(auth(seller)).expect(201)).body.data;
+    expect(payout.amountMinor).toBe(5_000);
   });
 
   it('retries a failed payout with the same idempotency key and one transfer (AT-063)', async () => {

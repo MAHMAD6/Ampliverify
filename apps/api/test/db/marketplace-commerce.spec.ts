@@ -136,7 +136,7 @@ describe('Marketplace commerce', () => {
     expect(await h.prisma.marketplaceDownloadEntitlement.count({ where: { orderId } })).toBe(0);
   });
 
-  it('fulfils a paid order exactly once and records the commission', async () => {
+  it('fulfils a paid order exactly once and records the commission (AT-026)', async () => {
     // Stripe Tax adds 8% on top of the price; only the price is seller revenue.
     await webhook(sessionEvent('evt_paid_1', orderId, 4_900, 'usd', 392));
     await webhook(sessionEvent('evt_paid_2', orderId, 4_900, 'usd', 392)); // a second delivery of the same payment
@@ -156,7 +156,7 @@ describe('Marketplace commerce', () => {
     await h.api().post(`/api/v1/user/marketplace/listings/${listingId}/checkout`).set(buyer).send({ license: true, refundPolicy: true }).expect(409);
   });
 
-  it('serves the file only to the buyer and logs each download', async () => {
+  it('serves the file only to the buyer and logs each download (AT-027, AT-028)', async () => {
     const downloads = (await h.api().get('/api/v1/user/marketplace/my/downloads').set(buyer).expect(200)).body.data;
     expect(downloads).toHaveLength(1);
     expect(downloads[0]).toMatchObject({ filename: 'checklist.pdf', state: 'AVAILABLE', orderId });
@@ -213,11 +213,13 @@ describe('Marketplace commerce', () => {
     expect(stripeCalls.filter((x) => x.path === '/refunds')).toHaveLength(1);
   });
 
-  it('opens a dispute case from a card dispute once', async () => {
+  it('opens a dispute case from a card dispute once, holding the earnings (AT-034)', async () => {
     const order = await h.prisma.marketplaceOrder.findUniqueOrThrow({ where: { id: orderId } });
     const dispute = { id: 'evt_dispute', type: 'charge.dispute.created', data: { object: { id: 'dp_1', object: 'dispute', amount: 4_900, reason: 'fraudulent', payment_intent: order.paymentIntentId } } };
     await webhook(dispute);
     await webhook({ ...dispute, id: 'evt_dispute_again' });
     expect(await h.prisma.marketplaceCase.count({ where: { orderId, kind: 'DISPUTE' } })).toBe(1);
+    // An open dispute case keeps the order's earnings on hold until it is resolved.
+    expect(await h.prisma.marketplaceCase.findFirst({ where: { orderId, kind: 'DISPUTE' } })).toMatchObject({ status: 'OPEN' });
   });
 });

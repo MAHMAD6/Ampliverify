@@ -1,6 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** The address hard-bounced or complained (SES feedback): no email is sent to it. */
+export class SuppressedRecipientError extends Error {
+  constructor(readonly reason: string) {
+    super(`Recipient suppressed (${reason}).`);
+  }
+}
 
 export type EmailMessage = { to: string; subject: string; text: string; html?: string; replyTo?: string };
 
@@ -18,7 +26,10 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private client: SESv2Client | null = null;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
 
   get configured() {
     return !!this.config.get<string>('SES_REGION') || this.logOnly;
@@ -38,6 +49,8 @@ export class EmailService {
   }
 
   async send(message: EmailMessage): Promise<{ id: string | null }> {
+    const blocked = await this.prisma?.emailSuppression.findUnique({ where: { email: message.to.trim().toLowerCase() }, select: { scope: true, reason: true } });
+    if (blocked?.scope === 'ALL') throw new SuppressedRecipientError(blocked.reason);
     if (this.logOnly) {
       this.logger.log(`[email] to=${message.to} subject=${JSON.stringify(message.subject)}\n${message.text}`);
       return { id: null };

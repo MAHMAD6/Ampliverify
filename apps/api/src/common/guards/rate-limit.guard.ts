@@ -25,7 +25,7 @@ export class RateLimitGuard extends ThrottlerGuard {
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
     const r = context.switchToHttp().getRequest<Request>();
     const path = (r.originalUrl ?? r.url ?? '').split('?')[0];
-    if (path.includes('/api/v1/internal/') || path.endsWith('/api/v1/webhooks/stripe') || path.endsWith('/api/v1/health')) return true;
+    if (path.includes('/api/v1/internal/') || path.endsWith('/api/v1/webhooks/stripe') || path.endsWith('/api/v1/webhooks/ses') || path.endsWith('/api/v1/health')) return true;
     if (r.method === 'GET' && !r.headers.authorization) return true;
     return super.shouldSkip(context);
   }

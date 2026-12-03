@@ -118,7 +118,7 @@ export class PlatformService {
       const [n, g] = await Promise.all([this.notifications(), this.general()]);
       if (n.alerts?.[kind] === false || !this.email.configured) return;
       const to = [...new Set([...(n.staffEmails ?? []), ...(g.supportEmail ? [g.supportEmail] : [])].map((e) => e.trim().toLowerCase()).filter((e) => /.+@.+\..+/.test(e)))];
-      for (const address of to) await this.email.send({ to: address, subject: `[AmpliVerify] ${subject}`, text });
+      for (const address of to) await this.email.send({ to: address, subject: `[AmpliVerify] ${subject}`, text }).catch((e) => this.logger.warn(`Staff alert to one address failed: ${(e as Error).message}`));
     } catch (err) {
       this.logger.warn(`Staff alert (${kind}) failed: ${err}`);
     }
