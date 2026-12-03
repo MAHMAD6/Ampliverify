@@ -112,14 +112,15 @@ describe('Super Admin governance', () => {
     try {
       const target = (await h.onboard('gov-stepup')).user;
       const send = (bearer: string) => h.api().post(`/api/v1/admin/users/${target.id}/moderation-actions`).set({ authorization: bearer }).send({ scope: 'MARKETPLACE', action: 'BAN', reason: 'Counterfeit listings', idempotencyKey: key() });
+      // Without two-factor the admin console itself is closed (V4 guide §4).
       const noMfa = await send(adminA.bearer).expect(403);
-      expect(noMfa.body.error.code).toBe('STEP_UP_REQUIRED');
+      expect(noMfa.body.error.code).toBe('MFA_REQUIRED');
       const stale = `Bearer ${await h.token(adminA.authSubject, { twoFactorEnabled: true, auth_time: Math.floor(Date.now() / 1000) - 3600 })}`;
       expect((await send(stale).expect(403)).body.error.code).toBe('STEP_UP_REQUIRED');
       const fresh = `Bearer ${await h.token(adminA.authSubject, { twoFactorEnabled: true, auth_time: Math.floor(Date.now() / 1000) - 60, sid: 'sess-1' })}`;
       await send(fresh).expect(201);
-      // Warnings do not need step-up.
-      await h.api().post(`/api/v1/admin/users/${target.id}/moderation-actions`).set(auth(adminA)).send({ scope: 'SYSTEM', action: 'WARN', reason: 'Spam messages', idempotencyKey: key() }).expect(201);
+      // Warnings do not need step-up (two-factor on, older sign-in).
+      await h.api().post(`/api/v1/admin/users/${target.id}/moderation-actions`).set({ authorization: stale }).send({ scope: 'SYSTEM', action: 'WARN', reason: 'Spam messages', idempotencyKey: key() }).expect(201);
     } finally {
       delete process.env.ADMIN_STEP_UP;
     }
