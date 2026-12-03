@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import Link from 'next/link';
 import { ArrowRight, BarChart3, Building2, Check, Coins, Repeat, Rocket, ShieldCheck, Sprout, Users, Minus } from 'lucide-react';
 import { apiList } from '@/lib/api';
@@ -79,7 +80,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
               </Link>
             </div>
           ) : (
-            <div className={s.plans} style={{ gridTemplateColumns: `repeat(${Math.min(plans.length, 5)}, minmax(0, 1fr))` }}>
+            <div className={s.plans} style={{ '--plan-cols': Math.min(plans.length, 5) } as CSSProperties}>
               {plans.map((p, i) => {
                 const Icon = ICONS[i % ICONS.length];
                 const price = priceFor(p, interval);

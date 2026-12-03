@@ -97,7 +97,7 @@
 .toggle a { padding: 8px 20px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--navy); }
 .toggle a[aria-current='true'] { background: var(--g900); color: #fff; }
 .save { font-size: 12px; font-weight: 700; color: var(--g900); background: var(--g50); border-radius: 999px; padding: 6px 10px; }
-.plans { display: grid; gap: 14px; margin-top: 30px; }
+.plans { display: grid; grid-template-columns: repeat(var(--plan-cols, 3), minmax(0, 1fr)); gap: 14px; margin-top: 30px; }
 .plan { position: relative; background: #fff; border: 1px solid var(--line2); border-radius: 16px; padding: 24px 20px; display: flex; flex-direction: column; gap: 6px; }
 .plan h3 { font-size: 22px; margin-top: 10px; }
 .plan p { font-size: 14px; color: var(--mute); min-height: 40px; }
@@ -317,11 +317,12 @@ textarea.input { height: auto; min-height: 140px; padding: 14px 16px; resize: ve
   .heroArt { display: none; }
   .grid4, .posts, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plans { grid-template-columns: repeat(min(var(--plan-cols, 3), 2), minmax(0, 1fr)); }
   .footerGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stepArrow, .toc { display: none; }
 }
 @media (max-width: 640px) {
-  .grid2, .grid3, .grid4, .posts, .steps, .form { grid-template-columns: minmax(0, 1fr); }
+  .grid2, .grid3, .grid4, .posts, .steps, .form, .plans { grid-template-columns: minmax(0, 1fr); }
   .footerGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .section, .sectionAlt { padding: 56px 0; }
   .ctaDark { padding: 32px 22px; }

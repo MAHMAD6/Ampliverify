@@ -24,7 +24,9 @@ const money = (n: number, c: string) => new Intl.NumberFormat('en-US', { style: 
  */
 export function SignupPlans({ plans, website, defaultPlan, defaultInterval, providers, allowSignup, next }: { plans: SignupPlan[]; website?: string; defaultPlan?: string; defaultInterval: 'monthly' | 'annual'; providers: Provider[]; allowSignup: boolean; next?: string }) {
   const router = useRouter();
-  const [interval, setInterval] = useState<'monthly' | 'annual'>(defaultInterval);
+  // The interval switch only appears once a paid plan has an annual price (as on Pricing).
+  const hasAnnual = plans.some((p) => !!p.monthly && !!p.annual);
+  const [interval, setInterval] = useState<'monthly' | 'annual'>(hasAnnual ? defaultInterval : 'monthly');
   const [plan, setPlan] = useState(defaultPlan && plans.some((p) => p.code === defaultPlan) ? defaultPlan : (plans[0]?.code ?? 'free'));
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
@@ -79,14 +81,16 @@ export function SignupPlans({ plans, website, defaultPlan, defaultInterval, prov
             Choose a plan and create your account in under a minute.
           </p>
         </div>
-        <div className={a.interval} role="radiogroup" aria-label="Billing interval">
-          {(['monthly', 'annual'] as const).map((i) => (
-            <button key={i} type="button" role="radio" aria-checked={interval === i} className={interval === i ? a.intervalOn : undefined} onClick={() => setInterval(i)}>
-              {i === 'monthly' ? 'Monthly' : 'Annual'}
-            </button>
-          ))}
-          {save > 0 && <span className={a.saveBadge}>Save {save}%</span>}
-        </div>
+        {hasAnnual && (
+          <div className={a.interval} role="radiogroup" aria-label="Billing interval">
+            {(['monthly', 'annual'] as const).map((i) => (
+              <button key={i} type="button" role="radio" aria-checked={interval === i} className={interval === i ? a.intervalOn : undefined} onClick={() => setInterval(i)}>
+                {i === 'monthly' ? 'Monthly' : 'Annual'}
+              </button>
+            ))}
+            {save > 0 && <span className={a.saveBadge}>Save {save}%</span>}
+          </div>
+        )}
       </div>
 
       <div className={a.planGrid} role="radiogroup" aria-label="Plan">
