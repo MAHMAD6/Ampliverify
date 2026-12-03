@@ -101,11 +101,25 @@ export class UsersService {
     });
   }
 
-  listAll(limit = 100) {
+  async statusCounts() {
+    const rows = await this.prisma.user.groupBy({ by: ['status'], _count: true });
+    const byStatus = Object.fromEntries(rows.map((r) => [r.status, r._count])) as Record<string, number>;
+    return { total: rows.reduce((n, r) => n + r._count, 0), byStatus };
+  }
+
+  /**
+   * Admin user list (AT-007): newest first, paged on the server. `q` matches
+   * an exact user ID, or email / display name (case-insensitive).
+   */
+  listAll(limit = 100, opts: { q?: string; offset?: number } = {}) {
+    const term = opts.q?.trim().slice(0, 200);
+    const isId = !!term && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(term);
     return this.prisma.user.findMany({
+      where: !term ? {} : isId ? { id: term.toLowerCase() } : { OR: [{ email: { contains: term, mode: 'insensitive' } }, { displayName: { contains: term, mode: 'insensitive' } }] },
       select: PUBLIC_USER_FIELDS,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: Math.min(Math.max(limit, 1), 500),
+      skip: Math.min(Math.max(opts.offset ?? 0, 0), 100_000),
     });
   }
 }

@@ -42,6 +42,8 @@ describe('Platform settings enforcement', () => {
 
     const refused = await h.api().get('/api/v1/admin/users').set(as(operator.bearer)).expect(403);
     expect(refused.body.error.code).toBe('MFA_REQUIRED');
+    // The console can still read the caller's own roles to explain the requirement.
+    expect((await h.api().get('/api/v1/admin/me').set(as(operator.bearer)).expect(200)).body.data).toMatchObject({ mfa: false, mfaRequired: true });
     const withMfa = `Bearer ${await h.token(operator.authSubject, { twoFactorEnabled: true })}`;
     await h.api().get('/api/v1/admin/users').set(as(withMfa)).expect(200);
     // Product routes are unaffected.
@@ -49,6 +51,16 @@ describe('Platform settings enforcement', () => {
 
     await h.api().put('/api/v1/admin/settings/platform.security').set(as(withMfa)).send({ value: { requireAdminMfa: false } }).expect(200);
     await h.api().get('/api/v1/admin/users').set(as(operator.bearer)).expect(200);
+
+    // Where step-up is enforced (production default) the console always needs two-factor.
+    const prev = process.env.ADMIN_STEP_UP;
+    process.env.ADMIN_STEP_UP = 'on';
+    try {
+      expect((await h.api().get('/api/v1/admin/users').set(as(operator.bearer)).expect(403)).body.error.code).toBe('MFA_REQUIRED');
+    } finally {
+      if (prev === undefined) delete process.env.ADMIN_STEP_UP;
+      else process.env.ADMIN_STEP_UP = prev;
+    }
   });
 
   it('closes sign-up to everyone except invited people', async () => {

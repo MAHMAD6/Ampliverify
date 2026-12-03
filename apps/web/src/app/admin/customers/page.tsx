@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { UserRoundSearch, Users } from 'lucide-react';
 import { AdminList, StatusPill } from '@/components/admin/AdminList';
-import { date, loadUsers, matchesQ } from '@/lib/admin-data';
+import { adminGet, type AdminUser, date } from '@/lib/admin-data';
 
 export const metadata = { title: 'Customer 360° Profile' };
 
@@ -12,15 +12,15 @@ export const metadata = { title: 'Customer 360° Profile' };
  */
 export default async function CustomerSearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
-  const users = await loadUsers();
-  const term = q?.trim();
-  const rows = term ? (users ?? []).filter((u) => u.id === term || matchesQ(term, u.email, u.displayName)).slice(0, 100) : [];
+  const term = q?.trim().slice(0, 200);
+  const [stats, found] = await Promise.all([adminGet<{ total: number }>('/admin/users/stats'), term ? adminGet<AdminUser[]>(`/admin/users?limit=100&q=${encodeURIComponent(term)}`) : Promise.resolve([] as AdminUser[])]);
+  const rows = found ?? [];
   return (
     <AdminList
       section="Customer & Marketplace Users"
       title="Customer 360° Profile"
       description="Search by email, name or user ID, then open the customer's complete profile."
-      metrics={[{ label: 'Registered accounts', icon: <Users size={24} />, tone: 'blue', value: users ? users.length : undefined }]}
+      metrics={[{ label: 'Registered accounts', icon: <Users size={24} />, tone: 'blue', value: stats?.total }]}
       basePath="/admin/customers"
       search="Email, name or user ID..."
       liveFilters={{ q }}

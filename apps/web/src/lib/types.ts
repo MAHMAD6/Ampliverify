@@ -72,6 +72,8 @@ export type Me = {
   status: string;
   createdAt: string;
   seller?: { status: 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' } | null;
+  /** Whether this session signed in with two-factor authentication. */
+  mfa?: boolean;
 };
 
 export type Project = {

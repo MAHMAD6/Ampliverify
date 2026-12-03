@@ -24,6 +24,8 @@ import { CurrentActor } from '../common/decorators/current-actor.decorator';
 import { AuthenticatedActor } from '../common/types/actor.type';
 import { requestMeta } from '../common/types/request-meta.type';
 import { OperationsService } from './operations.service';
+import { PlatformService } from '../platform/platform.service';
+import { stepUpRequired } from '../common/utils/step-up';
 
 class ModuleDto {
   @IsBoolean()
@@ -143,7 +145,10 @@ class IncidentUpdateDto {
 /** Platform operations for the Super Admin console. Reads need `system.read`, writes `system.manage`. */
 @Controller('admin')
 export class OperationsController {
-  constructor(private readonly ops: OperationsService) {}
+  constructor(
+    private readonly ops: OperationsService,
+    private readonly platform: PlatformService,
+  ) {}
 
   @Get('module-controls')
   moduleControls(@CurrentActor() actor: AuthenticatedActor) {
@@ -191,8 +196,10 @@ export class OperationsController {
   }
 
   @Get('me')
-  me(@CurrentActor() actor: AuthenticatedActor) {
-    return this.ops.myPermissions(actor.userId);
+  async me(@CurrentActor() actor: AuthenticatedActor) {
+    // Reachable without two-factor (own roles only) so the console can explain the MFA requirement.
+    const [perms, security] = await Promise.all([this.ops.myPermissions(actor.userId), this.platform.security()]);
+    return { ...perms, mfa: actor.mfa === true, mfaRequired: security.requireAdminMfa === true || stepUpRequired() };
   }
 
   @Post('users/:id/sessions/revoke')

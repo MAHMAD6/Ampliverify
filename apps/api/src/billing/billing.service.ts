@@ -325,9 +325,13 @@ export class BillingService implements OnModuleInit {
         return true;
       case 'customer.subscription.created':
       case 'customer.subscription.updated':
-      case 'customer.subscription.deleted':
-        await this.upsertSubscription(obj);
+      case 'customer.subscription.deleted': {
+        // Stripe does not guarantee delivery order (AT-032): apply the current
+        // subscription from Stripe, not the possibly stale event snapshot.
+        const fresh = await this.stripe.request<StripeObject>('GET', `/subscriptions/${obj.id}`).catch(() => null);
+        await this.upsertSubscription(fresh?.id === obj.id ? fresh : obj);
         return true;
+      }
       case 'invoice.finalized':
       case 'invoice.paid':
       case 'invoice.payment_failed':
@@ -456,6 +460,13 @@ export class BillingService implements OnModuleInit {
       uncollectible: 'UNCOLLECTIBLE',
     };
     const sub = obj.subscription ? await this.prisma.subscription.findUnique({ where: { providerSubscriptionId: String(obj.subscription) } }) : null;
+    // Out-of-order delivery (AT-032): an invoice never moves back from a later
+    // state, e.g. a late invoice.payment_failed cannot reopen a paid invoice.
+    const RANK = { DRAFT: 0, OPEN: 1, UNCOLLECTIBLE: 2, PAID: 3, VOID: 3 } as const;
+    const incoming = statusMap[String(obj.status)] ?? 'OPEN';
+    const current = await this.prisma.invoice.findUnique({ where: { providerInvoiceId: obj.id }, select: { status: true } });
+    const nextStatus = current && RANK[current.status as keyof typeof RANK] >= RANK[incoming] && current.status !== incoming ? (current.status as typeof incoming) : incoming;
+    const stale = !!current && nextStatus !== incoming;
     const lines = ((obj.lines as { data?: { description?: string; amount?: number; quantity?: number }[] })?.data ?? []);
     const invoice = await this.prisma.$transaction(async (tx) => {
       const inv = await tx.invoice.upsert({
@@ -464,12 +475,12 @@ export class BillingService implements OnModuleInit {
           providerInvoiceId: obj.id,
           workspaceId,
           subscriptionId: sub?.id ?? null,
-          status: statusMap[String(obj.status)] ?? 'OPEN',
+          status: incoming,
           currency: String(obj.currency ?? 'usd').toUpperCase().slice(0, 3),
           totalMinor: BigInt(Number(obj.total ?? 0)),
           issuedAt: toDate(obj.created),
         },
-        update: { status: statusMap[String(obj.status)] ?? 'OPEN', totalMinor: BigInt(Number(obj.total ?? 0)) },
+        update: stale ? {} : { status: incoming, totalMinor: BigInt(Number(obj.total ?? 0)) },
       });
       const count = await tx.invoiceLine.count({ where: { invoiceId: inv.id } });
       if (count === 0 && lines.length) {
@@ -486,6 +497,10 @@ export class BillingService implements OnModuleInit {
       if (fresh) await this.upsertSubscription(fresh);
       await this.credits.grantPeriodCredits(sub.id);
       void invoice;
+    }
+    if (type === 'invoice.payment_failed' && (stale || nextStatus === 'PAID')) {
+      this.logger.log(`Ignoring late ${type} for invoice ${obj.id} (already ${nextStatus}).`);
+      return;
     }
     if (type === 'invoice.payment_failed' || type === 'invoice.paid') {
       const owners = await this.workspaceOwners(workspaceId);
@@ -541,6 +556,9 @@ See Super Admin → Billing & Invoices.`);
    */
   async linkStripePrice(priceId: string, stripePriceId: string) {
     const price = await this.prisma.planPrice.findUniqueOrThrow({ where: { id: priceId } });
+    if (price.providerPriceId === stripePriceId) return price;
+    // A linked price is a fixed version (AT-012): existing subscribers keep it; changes need a new price.
+    if (price.providerPriceId) throw new BadRequestException({ code: 'PRICE_IMMUTABLE', message: 'This price is already linked to Stripe. Add a new price instead of changing it.' });
     const other = await this.prisma.planPrice.findUnique({ where: { providerPriceId: stripePriceId } });
     if (other && other.id !== price.id) throw new BadRequestException({ code: 'STRIPE_PRICE_IN_USE', message: 'That Stripe price is already linked to another plan price.' });
     await this.verifyStripePrice(stripePriceId, { currency: price.currency, amountMinor: Number(price.amountMinor), interval: price.billingInterval === 'ANNUAL' ? 'year' : 'month' });

@@ -34,9 +34,18 @@ export class AdminController {
   async listUsers(
     @CurrentActor() actor: AuthenticatedActor,
     @Query('limit', new DefaultValuePipe(100), ParseIntPipe) limit: number,
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+    @Query('q') q?: string,
   ) {
     await this.rbac.assertGlobalPermission(actor.userId, 'user.read');
-    return this.users.listAll(limit);
+    return this.users.listAll(limit, { q: typeof q === 'string' ? q : undefined, offset });
+  }
+
+  /** Account counts by status, so list pages never infer totals from one page of rows. */
+  @Get('users/stats')
+  async userStats(@CurrentActor() actor: AuthenticatedActor) {
+    await this.rbac.assertGlobalPermission(actor.userId, 'user.read');
+    return this.users.statusCounts();
   }
 
   @Get('users/:id')

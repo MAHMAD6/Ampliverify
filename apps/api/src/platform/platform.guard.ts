@@ -3,6 +3,7 @@ import { RbacService } from '../rbac/rbac.service';
 import { RequestWithActor } from '../common/types/request-with-actor.type';
 import { PlatformService } from './platform.service';
 import { ModerationService } from '../governance/moderation.service';
+import { stepUpRequired } from '../common/utils/step-up';
 
 /** Routes a system-restricted account can still use: see its restriction and appeal it. */
 const RESTRICTED_ALLOWED = ['/api/v1/user/account/restrictions', '/api/v1/user/account/appeals'];
@@ -48,9 +49,12 @@ export class PlatformGuard implements CanActivate {
       }
     }
 
-    if (path.includes('/api/v1/admin/')) {
+    if (path.includes('/api/v1/admin/') && path.replace(/\/$/, '') !== '/api/v1/admin/me') {
       const s = await this.platform.security();
-      if (s.requireAdminMfa === true && !actor.mfa) {
+      // Administrators must use two-factor authentication (V4 guide §4). Always
+      // enforced where step-up is (production by default); elsewhere only when
+      // the Security Policy setting turns it on.
+      if ((s.requireAdminMfa === true || stepUpRequired()) && !actor.mfa) {
         throw new ForbiddenException({ code: 'MFA_REQUIRED', message: 'Turn on two-factor authentication in Account Security to use the admin console.' });
       }
     }
