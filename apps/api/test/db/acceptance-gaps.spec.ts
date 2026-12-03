@@ -207,8 +207,9 @@ describe('Acceptance gaps', () => {
     const target = await h.provision('gap-sub-target');
     const role = await h.app.get(RbacService).createRole(admin.id, { key: `GAP_ACCESS_${Date.now()}`, name: 'Access only', permissionKeys: ['admin.access.manage'] });
     await h.prisma.roleAssignment.create({ data: { userId: sub.id, roleId: role.id, scopeType: 'GLOBAL', createdBy: admin.id } });
-    const adminRole = await h.prisma.role.findUniqueOrThrow({ where: { key: 'ADMIN' } });
-    await h.api().post('/api/v1/admin/access-assignments').set(auth(sub)).send({ userId: target.id, roleId: adminRole.id, scopeType: 'GLOBAL' }).expect(403);
+    // SUPER_ADMIN holds every permission, so granting it is beyond what the sub-admin holds.
+    const superRole = await h.prisma.role.findUniqueOrThrow({ where: { key: 'SUPER_ADMIN' } });
+    await h.api().post('/api/v1/admin/access-assignments').set(auth(sub)).send({ userId: target.id, roleId: superRole.id, scopeType: 'GLOBAL' }).expect(403);
     expect(await h.prisma.roleAssignment.count({ where: { userId: target.id, revokedAt: null } })).toBe(0);
     expect(await h.prisma.auditLog.count({ where: { eventType: 'security.escalation_denied', actorUserId: sub.id } })).toBe(1);
   });

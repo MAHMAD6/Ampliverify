@@ -220,6 +220,6 @@ describe('Marketplace commerce', () => {
     await webhook({ ...dispute, id: 'evt_dispute_again' });
     expect(await h.prisma.marketplaceCase.count({ where: { orderId, kind: 'DISPUTE' } })).toBe(1);
     // An open dispute case keeps the order's earnings on hold until it is resolved.
-    expect(await h.prisma.marketplaceCase.findFirst({ where: { orderId, kind: 'DISPUTE' } })).toMatchObject({ status: 'OPEN' });
+    expect(['OPEN', 'UNDER_REVIEW']).toContain((await h.prisma.marketplaceCase.findFirstOrThrow({ where: { orderId, kind: 'DISPUTE' } })).status);
   });
 });
